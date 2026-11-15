@@ -303,6 +303,93 @@ main {
   color: #1c2530;
 }
 
+/* ---- Reminders (Milestone 3) ---- */
+
+.date-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.inline-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-form input[type="date"],
+.date-row input[type="date"] {
+  padding: 7px 10px;
+  border: 1px solid #aab3bc;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.result-box {
+  background: #f4f8fb;
+  border: 1px solid #cfdbe5;
+  border-radius: 6px;
+  padding: 4px 16px 12px;
+  margin-top: 16px;
+}
+
+.result-box h3 {
+  margin-top: 12px;
+}
+
+.badge-status {
+  background: #e3e7eb;
+  color: #1c2530;
+}
+
+.badge-scheduled {
+  background: #dce9f5;
+  color: #174a6d;
+}
+
+.badge-no_response {
+  background: #ffe2a8;
+  color: #6b4500;
+}
+
+.badge-help_requested {
+  background: #fcd6d6;
+  color: #7a1212;
+}
+
+.attempts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.attempts li {
+  margin: 2px 0;
+}
+
+.attempt-form label {
+  display: block;
+  font-size: 0.85rem;
+  margin-bottom: 4px;
+}
+
+.attempt-form select {
+  padding: 6px 8px;
+  border: 1px solid #aab3bc;
+  border-radius: 6px;
+  font: inherit;
+  margin-right: 6px;
+}
+
 @media (max-width: 640px) {
   .stat-grid {
     grid-template-columns: 1fr;

@@ -8,10 +8,11 @@ This is a student hackathon prototype. It uses **fictional demo data only**.
 It is a reminder and record-keeping tool. It does not verify that medicine was taken,
 and it never gives medical advice.
 
-**Current stage: Milestone 2 of 9 (caregiver dashboard).** A caregiver can add fictional elder
-profiles, medicines and schedules in the browser, and they stay saved after the server restarts.
-Nothing makes a call, sends a reminder or reads a prescription yet. Reminders, the rule engine,
-the phone simulator and voice features come in later milestones.
+**Current stage: Milestone 3 of 9 (reminder engine).** On top of the caregiver dashboard (Milestone 2),
+the new **Reminders** page turns every **verified, active** schedule into reminder records, one per
+medicine and date, and keeps track of up to **two simulated call attempts** per reminder.
+Nothing makes a real call, sends a message, listens to anyone, or reads a prescription yet.
+The rule engine, the phone simulator, notifications and voice features come in later milestones.
 
 ## What you need
 
@@ -19,7 +20,7 @@ the phone simulator and voice features come in later milestones.
 - **Python 3.12** (tested version family; a newer Python is untested)
 - Internet, only for the one-time `pip install`
 
-Milestone 2 needs no account, no API key and no payment.
+Milestone 3 needs no account, no API key and no payment. It adds **no new library** and **changes no table**.
 
 ## First-time setup (PowerShell, from the project folder)
 
@@ -40,12 +41,23 @@ and answer `Y`, then repeat the activate line:
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-### Already have Milestone 1 set up?
+### Already have Milestone 2 set up?
 
-Copy the Milestone 2 files over your project, activate the environment and run
-`pip install -r requirements.txt` once more. Milestone 2 adds one library, `python-multipart`:
-without it the server cannot read what an HTML form sends. Your `data\dawai.db` keeps working:
-Milestone 2 changes no table.
+Your data is safe: Milestone 3 changes **no table**, so `data\dawai.db` is used exactly as it is.
+Nothing in these steps deletes anything.
+
+1. **Optional but recommended: make a backup copy first** (stop the server with Ctrl + C if it is running):
+
+   ```powershell
+   Copy-Item data\dawai.db data\dawai.backup.db
+   ```
+
+   (`.gitignore` already keeps every `data\*.db` file out of GitHub.)
+2. Copy the Milestone 3 files over your project folder and choose **Replace** when Windows asks.
+   The zip contains no `.env`, no `.venv` and no database, so those stay as they are.
+3. Activate the environment and run `pip install -r requirements.txt` once more
+   (it finds nothing new to install; running it is harmless).
+4. Run `pytest` and start the app as described below.
 
 ## Every time you open a new PowerShell window
 
@@ -62,16 +74,18 @@ cd C:\path\to\dawai-saathi
 pytest
 ```
 
-Expected last line: **`169 passed`** (the time differs).
+Expected last line: **`495 passed`** (the time differs).
+That is the 169 tests of Milestones 1 and 2 (29 + 140, all unchanged) plus 326 new ones.
 
 What the tests do and do not cover:
 
 - Every test gets its own throw-away database in memory, so tests never touch `data\dawai.db`.
+  A few tests use a real temporary file on purpose (restart, and several requests at the same moment).
 - The tests use FastAPI's `TestClient` **without** its startup step. They do **not** run the
   app's startup code (the `lifespan` in `app/main.py`, which creates the real tables).
   A green `pytest` therefore does **not** prove that the real server starts.
-- The "restart" test (`test_required_11_...`) closes one database connection and opens a new one
-  on the same file. That is a close copy of a restart, not a real one.
+- The "restart" tests close one database connection and open a new one on the same file.
+  That is a close copy of a restart, not a real one.
 - That is why the manual checks below are **mandatory**.
 
 ## Start the app
@@ -83,91 +97,132 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000 in your browser (type `http://`, not `https://`).
 Stop the server with **Ctrl + C**.
 
-## Using the dashboard (a two-minute demo)
+## Using the Reminders page (a three-minute demo)
 
-1. On the dashboard click **Add a new elder**. Enter a **fictional** name, "Dadaji" or "Aaji",
-   a made-up number such as `+910000000001`, a language, a caregiver name, tick the consent box
-   and press **Save elder**.
-2. On the elder's page, under **Add a medicine**, enter a name, a spoken name such as
-   `BP wali dawa`, and (optionally) the caregiver's own instruction. Press **Save medicine**.
-3. Under **Add a schedule item**, choose the medicine, type a time such as `08:30`, leave the
-   days ticked, and either:
-   - tick "I have checked this schedule..." and type who checked it. It is saved as **Verified**
-     with that name and the time you pressed Save; or
-   - leave the box empty. It is saved as **UNVERIFIED** with no name and no time.
-4. Go back to the dashboard. The totals and the elder list have changed.
+1. Add a fictional elder, a medicine and schedule items as in Milestone 2: on the dashboard click
+   **Add a new elder** (for example "Dadaji", `+910000000001`, tick the consent box), then add a medicine
+   such as "BP wali dawa", then add a schedule item with a time such as `08:30` and **every day ticked**.
+   Tick "I have checked this schedule..." and type who checked it, so the item is saved as **Verified**.
+   Add a second item and leave that box empty, so it is saved as **UNVERIFIED**.
+2. Click **Reminders** in the top menu. The page opens on today's date in India.
+3. In **Create reminders from schedules** leave both dates on today (or pick up to 31 days) and press
+   **Create reminders**. The box that appears says how many reminders were created, how many already
+   existed, and how many schedule items were ignored. The unverified item is **ignored**: it never makes a reminder.
+4. Press **Create reminders** again. Nothing new is created ("0 new reminder(s) created").
+5. In the list, under **Record an attempt**, choose **No answer** and press **Record**.
+   The attempt appears. The form now offers **Attempt 2 of 2**.
+6. Choose **No answer** again and press **Record**. The reminder becomes **No response (calls not answered)**
+   and the page says **Both call attempts have been used.** There is no button for a third attempt.
+7. No real call is made. Attempts are entered by hand, to test the rules.
 
-## Mandatory completion check for Milestone 2 (do this by hand)
+## Mandatory completion check for Milestone 3 (do this by hand)
 
-Milestone 2 is finished only when `pytest` passes **and** all of these are true:
+Milestone 3 is finished only when `pytest` passes **and** all of these are true:
 
-1. `pytest` ends with `169 passed`.
+1. `pytest` ends with `495 passed`.
 2. `uvicorn app.main:app --reload` prints `Application startup complete.` and no error.
 3. http://127.0.0.1:8000/health shows `{"status":"ok","database":"ok"}`.
-4. The dashboard opens. Add one fictional elder, one medicine, one **verified** schedule and one
-   **unverified** schedule (the demo above). The dashboard then shows 1 elder, 1 medicine,
-   2 schedule items, "1 verified, 1 unverified".
-5. The elder's page shows the verified item as **Verified by caregiver** with the name and an
-   IST time, and the other item as **UNVERIFIED** (yellow row, "Will not be used for reminders").
-6. Try a wrong time such as `25:30`. The page must show a red message and **Nothing was saved**.
-   Also try `24:00`.
-7. **Restart check.** Press **Ctrl + C** in the PowerShell window to stop the server, wait until the
-   prompt returns, run `uvicorn app.main:app --reload` again and refresh the browser.
-   The elder, medicine, both schedule items and the verification name and time must still be there.
-8. After `git init` and `git add .`, `git status` does **not** list `.env`, `.venv` or `data/dawai.db`.
+4. The dashboard (`/`), an elder's page (for example `/elders/1`) and the Reminders page (`/reminders`) all open.
+   Your Milestone 2 elders, medicines and schedules are still there.
+5. Follow the demo above. After step 3 the result box shows `1` created (one verified item, one day) and
+   `1` ignored (the unverified item).
+6. After step 4 the box shows `0` created and `1` already existed.
+7. After step 6 the reminder shows **No response (calls not answered)** and no further form.
+8. Type a wrong date such as `2026-13-45` into the address bar as `http://127.0.0.1:8000/reminders?date=2026-13-45`.
+   The page must say **That date is not valid** and show today instead.
+9. **Restart check.** Press **Ctrl + C**, wait until the prompt returns, run `uvicorn app.main:app --reload`
+   again and open `/reminders`. The reminder, its two attempts and its "No response" status are still there.
+10. After `git init` and `git add .`, `git status` does **not** list `.env`, `.venv` or any `data\*.db` file.
 
-## Reset the demo database
+## Start with an empty demo database (without deleting anything)
 
-`data\dawai.db` holds demo data only. To start again with an empty dashboard, stop the server
-(Ctrl + C) and delete the file:
+Your current database file is never touched by this. Stop the server, open `.env` in a text editor and add a
+line with a **new file name**:
 
-```powershell
-Remove-Item data\dawai.db
+```
+DATABASE_URL=sqlite:///data/demo2.db
 ```
 
-The next start creates a fresh one. At startup the app creates tables that are missing, but it never
-changes the rules of a table that already exists, so deleting the file is also the way to pick up a
-changed table rule.
+The next start creates an empty database in `data\demo2.db`. To go back to your old data, remove that line
+from `.env` (or put `#` in front of it). Both files stay on your computer.
 
-## What the database enforces, what the Milestone 2 forms enforce, and what later services must enforce
+## What the database enforces, what the forms and services enforce
 
 Do **not** assume a rule is already protected unless the table says so. "Database" rules hold even if
-our code has a bug. "M2 form/service" rules hold for the dashboard pages only. Another program that
-writes to the database file would skip them.
+our code has a bug. "Service" rules hold for everything that goes through our code (the pages and the
+reminder engine). Another program that writes to the database file would skip them.
 
-| Rule | Database | Milestone 2 forms/services | Who must enforce the rest |
+| Rule | Database | Forms / services | Tested by |
 | --- | --- | --- | --- |
-| A row cannot point to a row that does not exist (foreign keys) | **Yes** (switched on in `app/db.py` for this app's connections) | - | - |
-| Allowed values: language, occurrence status, call channel and outcome, report type and source, notification kind, channel and delivery status | **Yes** (CHECK rules) | Language is also checked by the form | - |
-| A schedule time is `HH:MM` from 00:00 to 23:59 | **Yes** | **Yes**, refused with a message before saving | - |
-| A schedule item marked "verified" has `verified_by` and `verified_at` filled in | **Yes** (may not be empty) | **Yes**: the name must not be blank, `verified_at` is the server clock, and an unverified item gets neither | - |
-| A schedule item belongs to a medicine of the same elder | **No** (a foreign key only proves the medicine exists) | **Yes**: the form lists only this elder's medicines, and the service checks again | - |
-| Consent is ticked before a profile is saved; the consent time is the server clock | **No** | **Yes** | - |
-| Format of `repeat_days` (days 0 to 6) and of phone numbers (10 to 15 digits) | **No** | **Yes**, for the dashboard forms only | M3 service reads `repeat_days` defensively |
-| One occurrence per schedule item per date | **Yes** (UNIQUE) | - | M3 service: create it only if missing |
-| One attempt number per occurrence | **Yes** (UNIQUE) | - | - |
-| Reports cannot be edited or deleted; a correction is a new row | **Yes** (two triggers; protects against mistakes in our code, not against someone editing the file with another tool) | - | M4: the correction feature |
-| The same notification cannot be saved twice | **Yes**, if the same `dedupe_key` is used | - | M7: build the key the same way every time |
-| Only **verified, active** schedule items create occurrences or calls | **No.** The database accepts an occurrence for an unverified item | The dashboard shows unverified items as UNVERIFIED but creates no reminders at all | **M3 reminder service** |
-| At most two call attempts (first try plus one retry) | **No.** The database accepts attempt 3, 4, ... | - | **M3 reminder service** |
-| A missed call never becomes a report or a "not taken" status | **No** | - | **M3 and M4 services** |
-| A report matches its occurrence and call attempt; a correction points to a report of the same occurrence; the occurrence status follows the newest report | **No.** The database accepts an inconsistent report | - | **M4 report service** |
-| A bare "haan" is never "taken"; confusion and help are checked first; a negation beats a positive | **No.** The rule engine does not exist yet | - | **M4 rule engine and its safety tests** |
-| The inbound history feature only reads and never writes | **No** | - | **M6** (read-only code, with tests) |
-| A notification says "delivered" only if it was delivered | **No.** Only the three allowed values are checked | - | **M7 notification service** |
+| A row cannot point to a row that does not exist (foreign keys) | **Yes** (switched on in `app/db.py`) | - | M1 |
+| Allowed values: language, occurrence status, call channel and outcome, report type and source, notification kind, channel and delivery status | **Yes** (CHECK rules) | Language is also checked by the form | M1, M2 |
+| A schedule time is `HH:MM` from 00:00 to 23:59 | **Yes** | **Yes**, refused with a message before saving | M1, M2, M3 (the two rules are compared) |
+| A schedule item marked "verified" has `verified_by` and `verified_at` | **Yes** | **Yes** | M1, M2 |
+| A schedule item belongs to a medicine of the same elder | **No** | **Yes** (the form lists only this elder's medicines, and the service checks again) | M2 |
+| Consent is ticked before a profile is saved | **No** | **Yes** | M2 |
+| Format of `repeat_days` (days 0 to 6) and of phone numbers | **No** | **Yes** for the dashboard forms. The reminder engine also re-checks `repeat_days` and the time and **skips and reports** an item whose data is not valid | M2, M3 |
+| One reminder per schedule item per date | **Yes** (UNIQUE) | **Yes**: created only if missing, in one SQL statement | M1, M3 |
+| The same medicine at the same time on the same date gets one reminder, even if the schedule entry was typed twice | **No** | **Yes**, in the same SQL statement | M3 |
+| Only **verified, active** schedule items create reminders or allow call attempts | **No** | **Yes** (the reminder engine; the insert statement re-checks at the moment it writes) | M3 |
+| At most two call attempts per reminder (first try plus one retry) | **No** (only "one number per reminder" and "number 1 or more") | **Yes**, the backend refuses the third | M3 |
+| One attempt number per reminder | **Yes** (UNIQUE) | **Yes**: a repeated request is recognised and saves nothing | M1, M3 |
+| A resolved reminder is never created again and never called again | **No** | **Yes** | M3 |
+| A missed call never becomes a report or a "not taken" status | **No** | **Yes** (a missed call only leads to "no_response") | M3 |
+| Reports cannot be edited or deleted; a correction is a new row | **Yes** (two triggers) | - | M1 (M4 builds the correction feature) |
+| The same notification cannot be saved twice | **Yes**, if the same `dedupe_key` is used | - | M1 (M7 builds the key) |
+| A report matches its occurrence and call attempt; the occurrence status follows the newest report | **No** | - (**M4 report service**) | - |
+| A bare "haan" is never "taken"; confusion and help are checked first | **No** | - (**M4 rule engine**) | - |
+| The inbound history feature only reads and never writes | **No** | - (**M6**) | - |
+| A notification says "delivered" only if it was delivered | **No** | - (**M7**) | - |
 
 "Verified" on a schedule means only that the caregiver says they checked it. The system does not
 check it, and it never calls an elder's report "verified".
 
-## Known limits of Milestone 2 (on purpose)
+## How the reminder engine decides (in plain words)
 
-- An existing schedule item cannot be edited, deleted or verified later. To fix one, add a new item.
-  (Edit and delete are not in the Milestone 2 list, and they need their own safety review.)
-- Two identical schedule items are not detected as duplicates.
+- **Who gets a reminder:** a schedule item that is **active and verified**. An unverified or inactive item
+  never does. Both flags are checked when the item is read **and again** at the moment the reminder is saved.
+- **Which dates:** the dates you choose (at most 31 days at a time), on the weekdays the item repeats
+  (Monday = 0 ... Sunday = 6). Dates and times are **Indian time**. A reminder keeps the Indian date and
+  the time as typed in the schedule ("08:30" stays "08:30"); nothing is converted to UTC for them.
+  "Today" is the date in India right now (it changes at 18:30 UTC).
+- **No duplicates:** running it again, or twice at once, creates nothing twice. If the same schedule entry
+  was typed twice, the oldest entry owns the reminder and the second one is reported as a
+  "duplicate entry", not created. The same medicine at two different times, or two different medicines at
+  the same time, are different reminders on purpose.
+- **Never changed:** an existing reminder is never created again, reset or edited by generation. A reminder
+  the elder already answered keeps its status.
+- **Call attempts:** at most **2** per reminder. Attempt 1 first, then attempt 2 only if attempt 1 was not
+  answered (or failed). The third is refused by the backend even if a request skips the page.
+  Sending the same attempt twice records it once. Sending the same attempt number with a different outcome is refused.
+- **Status:** a reminder starts as *Scheduled*. If the last allowed attempt is not answered it becomes
+  *No response (calls not answered)*. An answered call leaves it *Scheduled*: what the elder said is
+  Milestone 4's job. A missed call is never a report and never "not taken".
+- **Bad data:** a schedule item whose repeat days or time are not valid makes **no** reminders and is listed
+  on the page. The other items are not held back.
+- **All or nothing:** one request saves everything or nothing. If anything fails, it is rolled back.
+
+## Known limits of Milestone 3 (on purpose)
+
+- **Nothing runs by itself.** Reminders are created when someone presses **Create reminders**. There is no
+  scheduler yet, and nothing calls anyone. The attempts are simulated by hand.
+- **No alert is sent** when a reminder becomes "No response". Notifications are Milestone 7.
+- **Past and future dates:** the page accepts dates from 30 days ago to 60 days ahead (a guard against typing 2062
+  for 2026, because reminders cannot be deleted yet). A reminder for a day that has already passed stays
+  "Scheduled" until an attempt is recorded for it.
+- **Reminders cannot be deleted or cancelled.** If a schedule item stops being active or verified, its existing
+  reminders stay in the list, but no call attempt can be recorded for them and no new ones are created.
+- **Two medicines with the same name** are two different medicines. Only the same medicine entry typed twice is
+  recognised as a duplicate.
+- The database alone does **not** stop a third attempt or a duplicate reminder for two different schedule
+  items (see the table). The protection is in the reminder engine, so a program that writes straight into the
+  database file would skip it. Adding a database-level guard would change a table and needs a migration; it is
+  not done in this milestone.
+- An existing schedule item still cannot be edited, deleted or verified later. To fix one, add a new item.
 - There is no login. The dashboard is for running on one laptop with fictional data. Do not put it
   on the internet with real data.
-- Times are typed as `HH:MM` and are Indian Standard Time. Times stored by the system (consent,
-  verification) are kept in UTC and shown as IST.
+- Times typed in schedules are Indian Standard Time. Times stored by the system (consent, verification,
+  attempts, creation) are kept in UTC and shown as IST.
 
 ## Folders
 
@@ -175,11 +230,13 @@ check it, and it never calls an elder's report "verified".
 | --- | --- |
 | `app/` | The application code |
 | `app/routes/` | Web addresses (pages and checks). Kept short. |
-| `app/services/` | The logic: form checks and dashboard saving now; reminders, rule engine, speech and alerts later |
+| `app/services/` | The logic: form checks, dashboard saving, and the reminder engine (`reminders.py`); the rule engine, speech and alerts later |
 | `app/templates/` | HTML pages |
 | `app/static/` | CSS (and later the phone simulator's JavaScript) |
 | `data/` | The SQLite database file, created automatically (never uploaded to GitHub) |
 | `tests/` | Automatic tests. Run them with `pytest`. |
+
+The Milestone 3 files are listed in `M3_CHANGELOG.md`; the test results are in `M3_TEST_REPORT.md`.
 
 ## Secrets
 
@@ -193,11 +250,13 @@ or pasted into a chat. `.env.example` shows the names of the settings with empty
 | `python` is not recognized | Close and reopen PowerShell. If it still fails, install Python 3.12 and tick "Add python.exe to PATH". You can also try `py -m venv .venv` |
 | `Activate.ps1 cannot be loaded ... running scripts is disabled` | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, answer `Y`, activate again |
 | `ModuleNotFoundError: No module named 'fastapi'` (or `sqlalchemy`) | The environment is not active. Run `.venv\Scripts\Activate.ps1`, then `pip install -r requirements.txt` |
-| The browser shows "Internal Server Error" after you press Save, and PowerShell shows `The python-multipart library must be installed to use form parsing` | You updated from Milestone 1 but did not install the new library. Activate the environment and run `pip install -r requirements.txt`, then start the server again |
+| The browser shows "Internal Server Error" after you press Save, and PowerShell shows `The python-multipart library must be installed to use form parsing` | The library is missing. Activate the environment and run `pip install -r requirements.txt`, then start the server again |
 | `ModuleNotFoundError: No module named 'app'` | You are not in the project folder. `cd` into the folder that contains `pytest.ini` |
 | `uvicorn` is not recognized | Activate the environment, or run `python -m uvicorn app.main:app --reload` |
 | The server will not start because the address is already in use (error 10048) | Use another port: `uvicorn app.main:app --reload --port 8001` and open `http://127.0.0.1:8001` |
 | The browser cannot connect | The server window was closed, or the address starts with `https`. Start `uvicorn` again and use `http://127.0.0.1:8000` |
-| The browser shows `{"detail":"Elder profile not found"}` after you typed an address like `/elders/7` | That elder does not exist (for example after deleting `data\dawai.db`). Go back to the dashboard |
+| The browser shows `{"detail":"Elder profile not found"}` or `{"detail":"Reminder not found"}` after you typed an address like `/elders/7` | That elder or reminder does not exist in the database file that is in use (for example after you changed `DATABASE_URL`). Go back to the dashboard |
+| The Reminders page says **Please fix the messages below. Nothing was created.** | A date is empty, not a real date, outside the allowed days, or the range is longer than 31 days. Fix the date and press the button again. Nothing was saved |
+| The page says **Nothing was saved. A reminder can have at most 2 call attempts** | This is the rule working. A reminder never gets a third attempt |
+| The page says **...a retry is only for calls that were not answered** | Attempt 1 was recorded as "Answered", so there is nothing to retry |
 | The page looks unstyled (plain text) | Press Ctrl + F5 to reload without the old stylesheet |
-| `Remove-Item` cannot delete `data\dawai.db` because the file is in use | Stop the server first (Ctrl + C), close any database viewer, then delete the file |
