@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Activity - {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head">
+    <h2>Activity for {{ day.strftime("%d %b %Y") }} <span class="muted">(India time)</span></h2>
+    <a class="button" href="/voice">Open the voice phone</a>
+  </div>
+  <p class="muted">
+    Everything below is what the elder <em>reported</em> by voice or typed answer in the simulator, plus the call
+    attempts. It is not a check that any medicine was taken.
+  </p>
+  <p>
+    {% for key, label in status_labels.items() %}
+    <span class="pill status-{{ key }}">{{ label }}: {{ counts.get(key, 0) }}</span>
+    {% endfor %}
+  </p>
+</section>
+
+<section class="card">
+  <h2>Reminders and what the elder reported</h2>
+  {% if entries %}
+  <table class="table">
+    <thead>
+      <tr><th>Time</th><th>Elder / medicine</th><th>Status</th><th>Call attempts</th><th>What the elder said (newest first)</th></tr>
+    </thead>
+    <tbody>
+      {% for e in entries %}
+      <tr>
+        <td>{{ e.row.occurrence.due_time }}</td>
+        <td>{{ e.row.elder.name }}<br><span class="muted">{{ e.row.medicine.name }}</span></td>
+        <td>{{ e.status_label }}</td>
+        <td>
+          {% if e.row.attempts %}
+          <ul class="attempts">
+            {% for a in e.row.attempts %}<li>#{{ a.attempt_no }}: {{ e.outcome_labels.get(a.outcome, "In progress") }}</li>{% endfor %}
+          </ul>
+          {% else %}<span class="muted">none yet</span>{% endif %}
+        </td>
+        <td>
+          {% if e.reports %}
+          <ul class="attempts">
+            {% for r in e.reports %}
+            <li>{{ r.time }} &middot; <strong>{{ r.label }}</strong><br>
+              <span class="muted">heard ({{ r.source }}): "{{ r.heard_text }}" &middot; rule {{ r.rule }}</span></li>
+            {% endfor %}
+          </ul>
+          {% else %}<span class="muted">nothing reported</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No reminders for this day. Open the <a href="/voice">voice phone</a> to create today's reminders.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Caregiver notes <span class="muted">(dashboard only)</span></h2>
+  <p class="muted">
+    These notes are only shown here. No message, call or SMS has been sent to anyone, so each one stays "pending".
+  </p>
+  {% if notes %}
+  <ul class="attempts">
+    {% for n in notes %}
+    <li><strong>{{ n.kind.replace("_", " ").title() }}</strong> &middot; {{ n.created_at | ist }} &middot; {{ n.delivery_status }}<br>{{ n.message }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}<p>No notes yet.</p>{% endif %}
+</section>
+{% endblock %}

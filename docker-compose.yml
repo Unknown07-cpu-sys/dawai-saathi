@@ -1,0 +1,25 @@
+# Start everything with ONE command:   docker compose up --build
+# Then open http://localhost:3000  (the Dawai Saathi dashboard; the voice phone is at /voice)
+#
+# No .env file and no secret key are needed. Optional settings go in .env (see .env.example).
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      # Adds ONE fictional elder with three demo medicines when the database is empty
+      SEED_DEMO_DATA: "1"
+      # Optional. Empty means "key not set": the app still works with the browser's own voice.
+      SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
+    volumes:
+      - dawai-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  dawai-data:

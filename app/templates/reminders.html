@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% from "_macros.html" import error %}
+
+{% block title %}Reminders - {{ app_name }}{% endblock %}
+
+{% block content %}
+<p class="muted" id="today-line">Today in India: {{ today.strftime("%A %d %b %Y") }} (IST)</p>
+
+{% if notice %}
+<p class="notice" role="status">{{ notice }}</p>
+{% endif %}
+{% if banner_error %}
+<p class="form-error" role="alert">{{ banner_error }}</p>
+{% endif %}
+
+<section class="card" id="generate">
+  <h2>Create reminders from schedules</h2>
+  <p class="hint">Only schedule items that are <strong>both active and verified</strong> are used.
+     Unverified items are ignored. Running this again never creates a reminder twice.
+     At most {{ max_range_days }} days at a time. Dates are Indian dates.</p>
+  <form method="post" action="/reminders/generate" novalidate>
+    <div class="date-row">
+      <div class="field">
+        <label for="start_date">From (required)</label>
+        <input type="date" id="start_date" name="start_date" value="{{ generate_values.get('start_date', '') }}">
+        {{ error(generate_errors, "start_date") }}
+      </div>
+      <div class="field">
+        <label for="end_date">To (required)</label>
+        <input type="date" id="end_date" name="end_date" value="{{ generate_values.get('end_date', '') }}">
+        {{ error(generate_errors, "end_date") }}
+      </div>
+    </div>
+    <button type="submit" class="button">Create reminders</button>
+  </form>
+
+  {% if result %}
+  <div class="result-box" id="generation-result">
+    <h3>Result for {{ result.start_date.isoformat() }} to {{ result.end_date.isoformat() }}</h3>
+    <ul>
+      <li><strong id="result-created">{{ result.created }}</strong> new reminder(s) created</li>
+      <li><strong id="result-existed">{{ result.already_existed }}</strong> reminder(s) already existed (nothing changed)</li>
+      <li><strong id="result-duplicates">{{ result.duplicate_entries }}</strong> not created because an identical schedule entry (same medicine, same time) already has that reminder</li>
+      <li><strong id="result-ignored">{{ result.ignored_items }}</strong> schedule item(s) ignored because they are not both active and verified</li>
+    </ul>
+    {% if result.skipped %}
+    <p class="form-error" role="alert">{{ result.skipped | length }} schedule item(s) were skipped because their data is not valid:</p>
+    <ul>
+      {% for skipped in result.skipped %}
+      <li>Schedule item {{ skipped.schedule_item_id }}: {{ skipped.reason }}.</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+<section class="card" id="reminder-list">
+  <div class="card-head">
+    <h2>Reminders for {{ day.strftime("%A %d %b %Y") }}</h2>
+    <form method="get" action="/reminders" class="inline-form">
+      <label for="show-date" class="visually-hidden">Show another day</label>
+      <input type="date" id="show-date" name="date" value="{{ day.isoformat() }}">
+      <button type="submit" class="button secondary">Show</button>
+    </form>
+  </div>
+  <p class="hint">A status says only what the elder <em>reported</em> or that the calls were not answered.
+     Nothing here is verified by Dawai Saathi. No real call is made in this milestone: attempts are
+     recorded by hand to test the rules.</p>
+
+  {% if rows %}
+  <table class="table" id="reminder-table">
+    <thead>
+      <tr><th>Time (IST)</th><th>Elder and medicine</th><th>Status</th><th>Call attempts</th><th>Record an attempt</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr id="reminder-{{ row.occurrence.id }}">
+        <td>{{ row.occurrence.due_time }}</td>
+        <td>
+          <a href="/elders/{{ row.elder.id }}">{{ row.elder.name }}</a><br>
+          {{ row.medicine.name }}<br><span class="muted">{{ row.medicine.spoken_name }}</span>
+        </td>
+        <td>
+          <span class="badge badge-status badge-{{ row.occurrence.status }}">{{ status_labels.get(row.occurrence.status, row.occurrence.status) }}</span>
+        </td>
+        <td>
+          {% if row.attempts %}
+          <ul class="attempts">
+            {% for attempt in row.attempts %}
+            <li>Attempt {{ attempt.attempt_no }}: <strong>{{ outcome_labels.get(attempt.outcome, "In progress") }}</strong>
+              <span class="muted">({{ "simulated" if attempt.channel == "simulator" else attempt.channel }},
+              {{ attempt.started_at | ist }})</span></li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <span class="muted">None yet</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if row.next_attempt_no %}
+          <form method="post" action="/reminders/{{ row.occurrence.id }}/attempts" class="attempt-form">
+            <input type="hidden" name="attempt_no" value="{{ row.next_attempt_no }}">
+            <label for="outcome-{{ row.occurrence.id }}">Attempt {{ row.next_attempt_no }} of {{ max_attempts }}: what happened?</label>
+            <select id="outcome-{{ row.occurrence.id }}" name="outcome">
+              <option value="">Choose...</option>
+              {% for value, label in outcome_labels.items() %}
+              <option value="{{ value }}">{{ label }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="button secondary">Record</button>
+          </form>
+          {% else %}
+          <span class="muted">{{ row.next_attempt_note }}</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No reminders for this day. Use the box above to create them from the verified schedules.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>How attempts work</h2>
+  <ul>
+    <li>A reminder gets at most {{ max_attempts }} call attempts: the first call and one retry.</li>
+    <li>A retry is allowed only after a call that was not answered (or failed).</li>
+    <li>If the last allowed attempt is not answered, the reminder becomes
+        "{{ status_labels['no_response'] }}". This is not a report, and it does not mean the medicine was not taken.</li>
+    <li>The backend refuses a third attempt even if someone sends the request without using this page.</li>
+  </ul>
+</section>
+{% endblock %}
