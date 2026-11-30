@@ -1,12 +1,15 @@
-"""Cleaning, clause splitting and phrase matching for typed elder replies.
+"""Cleaning, clause splitting, phrase matching and the ten-rule classifier for typed elder replies.
 
-MILESTONE 4, STAGE 1. This file does NOT decide what the elder meant yet. It only prepares
-the typed text so that the decision (Stage 2) is made on clean, comparable words.
+MILESTONE 4, STAGE 1 + STAGE 2. The first part of this file (Stage 1) prepares the typed text so
+that it is made of clean, comparable words. The last part (Stage 2, classify) decides what the
+reply means, by walking down a fixed ladder of ten rules. The word lists live in lexicon.py and
+are never changed by this file.
 
-The three jobs of this file
+The four jobs of this file
     1. prepare(text)         turns what a person typed into clean words, grouped in clauses
     2. get_lexicon()         turns the word lists of lexicon.py into the same clean form
     3. PhraseSet             finds a list of known phrases inside a list of words
+    4. classify(text, ...)   decides what the reply means: one of six labels and the rule that decided
 
 Why a clause is a thing: "le li, nahi li" says two different things. Each clause is judged
 alone later, so the two sides cannot be mixed up. A clause ends at , ; : . ! ? | or a danda,
@@ -61,6 +64,7 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import cache
+from types import MappingProxyType
 
 from app.services import lexicon
 
@@ -443,3 +447,334 @@ def get_lexicon() -> CompiledLexicon:
                     "Only the lists named in WHOLE_REPLY_LISTS may contain joining words."
                 )
     return CompiledLexicon(**compiled)
+
+
+# ===========================================================================
+# STAGE 2: WHAT DID THE ELDER MEAN?   classify(text, reminder_text)
+# ===========================================================================
+# classify() is a PURE function: text in, a label and a rule id out. It reads no database, no
+# clock, no network, and uses no AI model: the same text always gives the same answer.
+#
+# It walks down a ladder of ten rules. The FIRST rule that matches decides. The order is the safety
+# design (approved in the Milestone 4 plan; it must not be changed):
+#
+#   R1_help               any help / danger / unwell word, even if negated        -> help_requested
+#   R2_question           a question mark or a question word                      -> unknown
+#   R3_conflict           the reply says "taken" and "not taken" at once          -> unclear
+#   R4_not_taken          a clear "not taken": "nahi li", "bhool gaya", bare "nahi" -> reported_not_taken
+#   R5_repeat             "dobara batao", "samajh nahi aaya", "repeat"            -> repeat_request
+#   R6_negation_other     any other negation: "nahi pata"                         -> unclear
+#   R7_other_time_or_dose another day or time, future, extra dose, food, another
+#                         medicine, unsure, a described pill                      -> unclear
+#   R8_taken              a clear taking statement and nothing above matched      -> reported_taken
+#   R9_ambiguous_yes      only "haan", "ji", "yes", "ok", "theek hai"             -> unclear
+#   R10_no_match          anything else, emoji only, noise                        -> unknown
+#
+# Why the order is safe: help comes first, so a sentence with a help word can never end as "taken".
+# A question (R2), a conflict (R3) and every negation (R4, R6) come before R8, so none of them can
+# become "taken". "kal le li" (yesterday) is stopped by R7. Anything the lists do not recognise ends
+# in R10 or R9, which means "ask again", never "taken".
+#
+# What the ladder reads (the lists are in lexicon.py and are NOT changed here):
+#   - help, question, unsure, extra_dose are searched in the WHOLE reply (joining words included);
+#   - every other list is searched clause by clause ("le li, nahi li" is two statements);
+#   - a negation that is part of a repeat request ("samajh nahi aaya") is not counted as a negation.
+#
+# The reminder: classify() may be given the spoken name of the medicine being asked about
+# (Medicine.spoken_name, for example "BP wali dawa"). A reply that names ANOTHER medicine
+# ("sugar wali le li") is then not accepted as taken. The classifier never reads the database:
+# the caller passes this one piece of text in.
+INTENT_LABELS = (
+    "reported_taken",
+    "reported_not_taken",
+    "help_requested",
+    "unclear",
+    "unknown",
+    "repeat_request",
+)
+
+# The ten rules in priority order, each with the label it produces. This table is the ONE place that
+# pairs a rule id with a label (tests lock it).
+RULES = (
+    ("R1_help", "help_requested"),
+    ("R2_question", "unknown"),
+    ("R3_conflict", "unclear"),
+    ("R4_not_taken", "reported_not_taken"),
+    ("R5_repeat", "repeat_request"),
+    ("R6_negation_other", "unclear"),
+    ("R7_other_time_or_dose", "unclear"),
+    ("R8_taken", "reported_taken"),
+    ("R9_ambiguous_yes", "unclear"),
+    ("R10_no_match", "unknown"),
+)
+RULE_IDS = tuple(rule_id for rule_id, _ in RULES)
+RULE_LABELS = MappingProxyType(dict(RULES))
+
+
+@dataclass(frozen=True)
+class Classification:
+    """What a reply means. `label` is one of INTENT_LABELS; `rule_id` is the rule of RULES that decided.
+
+    Always build it with _result(), which takes the label from the RULES table, so a rule id and a
+    label can never disagree.
+    """
+
+    label: str
+    rule_id: str
+
+
+def _result(rule_id: str) -> Classification:
+    return Classification(label=RULE_LABELS[rule_id], rule_id=rule_id)
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+# A word that cleaning can never produce (a control character is not a letter or a number). It
+# replaces the words of a repeat request, so that nothing can be matched across or inside them.
+_MASK = "\x00"
+
+# The answers that count as a plain "no" (a bare "nahi", "no", "not yet", "abhi nahi"). Written in
+# the standard spelling; the Devanagari word is written with escapes so that this file stays ASCII.
+# Only words that are really in the lexicon's negations are used (see _plain_no_words).
+_DEVANAGARI_NAHIN = "".join(chr(code) for code in (0x0928, 0x0939, 0x0940, 0x0902))
+_PLAIN_NO_WORDS = ("nahi", "no", "nope", "nah", "not", _DEVANAGARI_NAHIN)
+
+# lexicon.QUALIFIERS: the "wali / wala / wale" family always names a medicine ("BP wali"). The
+# everyday words ki / ka / ke / ke liye name a medicine ONLY when a medicine word follows
+# ("sugar ki goli" yes, "khane ke baad" no). This is the rule written in lexicon.py, section 14.
+_CONDITIONAL_QUALIFIER_WORDS = (
+    "ki", "ka", "ke", "ke liye",
+    "".join(chr(code) for code in (0x0915, 0x0940)),  # ki
+    "".join(chr(code) for code in (0x0915, 0x093E)),  # ka
+    "".join(chr(code) for code in (0x0915, 0x0947)),  # ke
+    "".join(chr(code) for code in (0x0915, 0x0947, 0x20, 0x0932, 0x093F, 0x090F)),  # ke liye
+)
+
+
+def _spans(phrase_set: PhraseSet, tokens: Sequence[str]) -> list[tuple[int, int]]:
+    """Where each listed phrase occurs in `tokens`: a list of (first word, one past the last word)."""
+    found: list[tuple[int, int]] = []
+    size = len(tokens)
+    for position, token in enumerate(tokens):
+        for phrase in phrase_set._by_first.get(token, ()):
+            end = position + len(phrase)
+            if end <= size and tuple(tokens[position:end]) == phrase:
+                found.append((position, end))
+    return found
+
+
+def _mask(tokens: Sequence[str], spans: Iterable[tuple[int, int]]) -> tuple[str, ...]:
+    masked = list(tokens)
+    for start, end in spans:
+        for position in range(start, end):
+            masked[position] = _MASK
+    return tuple(masked)
+
+
+@cache
+def _plain_no_words() -> frozenset[str]:
+    lexicon_ = get_lexicon()
+    words = {word for entry in _PLAIN_NO_WORDS for word in phrase_tokens(entry)}
+    return frozenset(words & lexicon_.negations.single_words)
+
+
+@cache
+def _conditional_qualifiers() -> frozenset[tuple[str, ...]]:
+    return frozenset(phrase_tokens(entry) for entry in _CONDITIONAL_QUALIFIER_WORDS)
+
+
+def _reminder_names(reminder_text: str | None, lexicon_: CompiledLexicon) -> frozenset[str]:
+    """The words of the reminder's spoken name that can name a medicine ("BP wali dawa" -> {"bp"})."""
+    if reminder_text is None:
+        return frozenset()
+    if not isinstance(reminder_text, str):
+        raise TypeError("classify() needs the reminder as text (a str) or None, not " + type(reminder_text).__name__)
+    generic = lexicon_.qualifiers.words | lexicon_.medicine_words.words
+    return frozenset(word for word in phrase_tokens(reminder_text) if word not in generic)
+
+
+# ---------------------------------------------------------------------------
+# One clause, described
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class _Clause:
+    """What the lists find in ONE statement of the reply (a repeat request is masked out first)."""
+
+    negated: bool  # a negation word: nahi, no, not, never ...
+    take_verb: bool  # li, liya, le, lena, take, took, taken ...
+    taken: bool  # a listed taking phrase ("le li", "goli li", "took it") that no negation belongs to
+    forgot: bool  # "bhool gaya", "forgot"
+    missed: bool  # "chhoot gaya", "missed"
+    medicine: bool  # a medicine word: goli, dawai, tablet ...
+    qualified: bool  # "X wali", "X ki goli": the statement says WHICH medicine
+    other_medicine: bool  # ... and X is not a word of the reminder
+    future: bool  # "lunga", "roz" ...
+    other_time: bool  # "kal", "subah", "tab" ...
+    descriptor: bool  # "peeli", "chhoti" ...
+    activity: bool  # food, drink, money ...
+    plain_no: bool  # nothing but a plain "no" and small fillers: "nahi", "abhi nahi", "not yet"
+    yes_only: bool  # nothing but yes-words and small fillers: "haan", "ji", "theek hai"
+    yes_strong: bool  # ... and at least one yes-word that is not also a filler ("ji" is both)
+
+
+def _clause_facts(tokens: tuple[str, ...], lexicon_: CompiledLexicon, reminder_names: frozenset[str]) -> _Clause:
+    repeat_spans = _spans(lexicon_.repeat, tokens)
+    if repeat_spans:
+        tokens = _mask(tokens, repeat_spans)  # the "nahi" of "samajh nahi aaya" is not a negation
+    medicine_starts = {start for start, _ in _spans(lexicon_.medicine_words, tokens)}
+    medicine_words = lexicon_.medicine_words.words
+
+    qualified = False
+    other_medicine = False
+    conditional = _conditional_qualifiers()
+    for start, end in _spans(lexicon_.qualifiers, tokens):
+        if tuple(tokens[start:end]) in conditional and end not in medicine_starts:
+            continue  # "khane ke baad": ke is an everyday word here, not a qualifier
+        qualified = True
+        name = tokens[start - 1] if start > 0 else None
+        if name is None:
+            other_medicine = True  # "wali le li": which one? it cannot be matched to the reminder
+        elif name in medicine_words or name in reminder_names:
+            continue  # "goli wali" (any medicine), or "BP wali" on the BP reminder
+        else:
+            other_medicine = True  # "sugar wali" on the BP reminder
+
+    # A taking phrase that starts with a take verb and has a negation right before it belongs to that
+    # negation: "i havent taken it", "nahi le li" say NOT taken. Any other taking phrase in the same
+    # statement is a positive claim: "nahi maine li" and "no i took it" ("no, I did take it").
+    negation_positions = {start for start, _ in _spans(lexicon_.negations, tokens)}
+    take_verb_words = lexicon_.take_verbs.single_words
+    taken = any(
+        not (start - 1 in negation_positions and tokens[start] in take_verb_words)
+        for start, _ in _spans(lexicon_.taken, tokens)
+    )
+
+    words = set(tokens)
+    yes_words = lexicon_.affirmative.single_words
+    fillers = lexicon_.no_fillers.single_words
+    plain_no_words = _plain_no_words()
+    yes_only = bool(words) and words <= (yes_words | fillers) and bool(words & yes_words)
+    return _Clause(
+        negated=bool(negation_positions),
+        take_verb=lexicon_.take_verbs.matches(tokens),
+        taken=taken,
+        forgot=lexicon_.forgot.matches(tokens),
+        missed=lexicon_.missed.matches(tokens),
+        medicine=bool(medicine_starts),
+        qualified=qualified,
+        other_medicine=other_medicine,
+        future=lexicon_.future.matches(tokens),
+        other_time=lexicon_.other_time.matches(tokens),
+        descriptor=lexicon_.descriptors.matches(tokens),
+        activity=lexicon_.other_activity.matches(tokens),
+        plain_no=bool(words) and words <= (plain_no_words | fillers) and bool(words & plain_no_words),
+        yes_only=yes_only,
+        yes_strong=yes_only and bool(words & (yes_words - fillers)),
+    )
+
+
+# ---------------------------------------------------------------------------
+# The rules that need more than one line
+# ---------------------------------------------------------------------------
+def _conflict(clauses: Sequence[_Clause]) -> bool:
+    """R3: the reply says "taken" and "not taken" at once."""
+    for clause in clauses:
+        # "le li nahi li" (no comma typed): taken AND not taken in one statement.
+        if clause.taken and clause.negated:
+            return True
+        # "bhool gaya li": forgotten AND taken in one statement (lexicon.py, section 7). With a
+        # negation it is the clear "nahi li ... bhool gaya", which R4 accepts.
+        if (clause.forgot or clause.missed) and (clause.take_verb or clause.taken) and not clause.negated:
+            return True
+    # One clause says taken and a DIFFERENT clause says not taken ("le li, nahi li"; two medicines
+    # with opposite answers).
+    taken_at = {i for i, clause in enumerate(clauses) if clause.taken and not clause.negated}
+    not_taken_at = {i for i, clause in enumerate(clauses) if clause.negated or clause.forgot or clause.missed}
+    if taken_at and not_taken_at and len(taken_at | not_taken_at) > 1:
+        return True
+    # A plain yes next to a plain no: "haan, nahi" / "yes, no".
+    return any(clause.yes_strong for clause in clauses) and any(clause.plain_no for clause in clauses)
+
+
+def _stops_not_taken(clause: _Clause) -> bool:
+    """Words that make a "nahi li" about something else: another day, another medicine, food ..."""
+    return clause.future or clause.other_time or clause.descriptor or clause.other_medicine or (clause.activity and not clause.medicine)
+
+
+def _clear_not_taken(clause: _Clause) -> bool:
+    """R4, one clause: a statement that clearly says the medicine was not taken."""
+    if clause.plain_no:
+        return True  # "nahi", "no", "abhi nahi", "ji nahi", "not yet"
+    if _stops_not_taken(clause):
+        return False
+    if clause.negated and clause.take_verb:
+        return True  # "nahi li", "maine dawai nahi li", "I havent taken it"
+    if clause.forgot and not clause.negated and not clause.take_verb:
+        return True  # "bhool gaya"
+    # "chhoot gaya" can be about anything, so it counts only next to a medicine word or a qualifier
+    return clause.missed and (clause.medicine or clause.qualified) and not clause.negated and not clause.take_verb
+
+
+def _stops_taken(clause: _Clause) -> bool:
+    """R7, one clause: words that make a taking phrase unusable as a report for THIS dose."""
+    if clause.future or clause.other_time or clause.descriptor or clause.other_medicine:
+        return True
+    # "chai le li": food or money next to a BARE taking phrase. "khane ke baad goli le li" names the
+    # medicine, so it is not stopped.
+    return clause.activity and clause.taken and not clause.medicine
+
+
+# ---------------------------------------------------------------------------
+# The classifier
+# ---------------------------------------------------------------------------
+def classify(text: str, reminder_text: str | None = None) -> Classification:
+    """Decide what a typed reply means. Returns the label and the id of the rule that decided.
+
+    text           what the elder typed (any text; a str is required)
+    reminder_text  the spoken name of the medicine being asked about, for example "BP wali dawa".
+                   A reply that names another medicine ("sugar wali le li") is then asked again.
+                   If it is None or empty, no medicine name can be confirmed, so a reply that names
+                   one is asked again (the safe direction). A reply that names none is not affected.
+
+    Never raises for odd text, never reads anything but its two arguments. See the block above for
+    the ladder and why its order is the safety design.
+    """
+    prepared = prepare(text)  # raises TypeError for a value that is not text
+    lexicon_ = get_lexicon()
+    reminder_names = _reminder_names(reminder_text, lexicon_)
+
+    # R1: help, danger, unwell. Searched in the whole reply, even when negated ("madad nahi chahiye").
+    if lexicon_.find("help", prepared):
+        return _result("R1_help")
+    # R2: a question is never a report ("Maine BP wali goli li kya?"). Some speech recognisers
+    # return no question mark, so the question WORDS are searched too.
+    if prepared.has_question_mark or lexicon_.find("question", prepared):
+        return _result("R2_question")
+
+    # Words searched in the whole reply, joining words included.
+    unsure = bool(lexicon_.find("unsure", prepared))
+    extra_dose = bool(lexicon_.find("extra_dose", prepared))
+    repeat = bool(lexicon_.find("repeat", prepared))
+    clauses = [_clause_facts(tokens, lexicon_, reminder_names) for tokens in prepared.clauses]
+
+    if _conflict(clauses):
+        return _result("R3_conflict")
+    # R4 is skipped when the reply is unsure, names an extra dose or also asks to hear it again:
+    # a final "not taken" must not be recorded from such a reply.
+    if not (unsure or extra_dose or repeat) and any(_clear_not_taken(clause) for clause in clauses):
+        return _result("R4_not_taken")
+    # R5 is checked before the extra-dose words of R7: "phir bolo" contains "phir".
+    if repeat:
+        return _result("R5_repeat")
+    # R6: a negation, forgot or missed phrase that R4 did not accept ("nahi pata").
+    if any(clause.negated or clause.forgot or clause.missed for clause in clauses):
+        return _result("R6_negation_other")
+    if unsure or extra_dose or any(_stops_taken(clause) for clause in clauses):
+        return _result("R7_other_time_or_dose")
+    if any(clause.taken for clause in clauses):
+        return _result("R8_taken")
+    # R9: only yes-words. "haan" can mean "yes, I hear you", so it is never a report.
+    if clauses and all(clause.yes_only for clause in clauses):
+        return _result("R9_ambiguous_yes")
+    return _result("R10_no_match")

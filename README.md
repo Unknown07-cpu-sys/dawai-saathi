@@ -8,6 +8,81 @@ This is a student hackathon prototype. It uses **fictional demo data only**.
 It is a reminder and record-keeping tool. It does not verify that medicine was taken,
 and it never gives medical advice.
 
+## Hackathon Round 2: run the voice-first prototype with one command
+
+**Theme: healthcare access.** An elder answers a medicine reminder by **speaking** (Hindi). No app, no typing, no secret key.
+
+```
+docker compose up --build
+```
+
+Then open **http://localhost:3000**. The first screen is the caregiver dashboard with a big **Try the voice phone** button
+(or go straight to http://localhost:3000/voice). A fictional elder ("Kamla Devi (demo)") with three caregiver-verified
+reminders is added automatically on the first start. **No `.env` file and no API key are needed.** To stop: `Ctrl+C`,
+then `docker compose down` (add `-v` to also delete the demo database).
+
+### Try it (2 minutes)
+
+1. Open **Voice phone** and press **Ring** on the 8:00 BP reminder, then **Pick up**.
+2. The phone speaks the reminder in Hindi. Tap **Tap and speak** (Chrome or Edge, allow the microphone) and say
+   *"Haan, le li"*, *"Abhi nahi"*, *"Dobara batao"*, *"Mujhe samajh nahi aaya"*, *"Maine BP wali goli li kya?"* or *"Mujhe madad chahiye"*.
+   Hindi script (`हाँ ले ली`) works too. No microphone? The example buttons and the text box send the same words
+   (they are labelled **typed**, so a typed answer is never confused with a spoken one).
+3. See the saved records under the phone and on **Activity**: what the elder *reported*, each call attempt, and the
+   caregiver notes (dashboard only, always "pending": nobody is contacted).
+4. On another reminder press **Ring**, then **Do not answer**, twice: after two missed calls the reminder becomes
+   "No response" and one caregiver note is added. A missed call is never recorded as "not taken".
+
+### What is real and what is simulated
+
+| Part | In this prototype |
+|---|---|
+| Listening (speech to text) | Real: the browser's own speech recognition (`hi-IN`). No key. |
+| Speaking (text to speech) | Real: the browser's own `speechSynthesis` (`hi-IN`). No key. |
+| Understanding the answer | Real: a deterministic, rule-based classifier (`app/services/intent.py`), no AI model, no cost. |
+| Records | Real: SQLite. Reports are append-only; only the words heard are stored, never audio. |
+| The phone call | **Simulated** in the browser. No real telephone call is made. |
+| Caregiver alert | **Dashboard note only.** No SMS, WhatsApp or call is sent. |
+| Sarvam AI voice | Not used yet. The page shows **"key not set"**; the app works without it. |
+
+Safety rules kept everywhere: the app records what the elder **reported** and never says "verified"; it gives no medical
+advice; a bare "haan", a question, or a different medicine is never saved as "taken"; a help request is always saved and is
+shown to the caregiver (and the reply tells the elder to call 112 in an emergency).
+
+### Run without Docker (Windows PowerShell, from this folder)
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+$env:SEED_DEMO_DATA = "1"
+python -m uvicorn app.main:app --port 3000
+```
+
+Run the tests with `python -m pytest -q`.
+
+### Where the hackathon code is
+
+| File | Purpose |
+|---|---|
+| `app/services/voice.py` | The conversation: pick-up, classify the answer, save the report, answer "did I take it?" from the records |
+| `app/routes/voice.py` | The `/voice` and `/activity` pages and the JSON the phone talks to |
+| `app/static/voice.js` | The browser side: microphone, speech, chat bubbles |
+| `app/services/demo_data.py` | The fictional elder and today's reminders |
+| `app/services/intent.py`, `lexicon.py`, `reply_text.py` | Rule-based understanding and the fixed Hindi replies |
+| `Dockerfile`, `docker-compose.yml`, `.env.example` | One-command start; no secrets |
+| `tests/test_voice.py` | 50 tests for the voice flow, pages and Docker files |
+
+### Known limits (honest list)
+
+- Browser speech recognition works in Chrome and Edge on `localhost` or HTTPS, and needs an internet connection in those browsers.
+- Hindi only. Marathi will be added only after a Marathi-speaking reviewer has checked every phrase.
+- Some unusual spellings of "not taken" or sentences about another person can be misread by the rule engine
+  (see `M4_STAGE2_REPORT.md`). That is why every answer is shown back to the elder and stored as "reported".
+- No real telephony yet (needs a paid provider and Indian regulatory steps). No real caregiver messaging yet.
+
+---
+
 **Current stage: Milestone 3 of 9 (reminder engine).** On top of the caregiver dashboard (Milestone 2),
 the new **Reminders** page turns every **verified, active** schedule into reminder records, one per
 medicine and date, and keeps track of up to **two simulated call attempts** per reminder.

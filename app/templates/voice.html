@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block title %}Voice phone - {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="card hero-card">
+  <h2>Voice phone <span class="pill">simulated call</span></h2>
+  <p>
+    This is the elder's side of Dawai Saathi: a phone call you <strong>speak</strong> to, in Hindi.
+    No typing, no app to learn. Pick up a reminder below, listen, and answer with your voice.
+    Nothing here is a real phone call, and nothing is spoken to a real person.
+  </p>
+  <p class="muted" id="engine-note">
+    Voice engine: your browser's built-in speech (no key needed).
+    {% if sarvam_key_set %}Sarvam AI key: set (not used in this build).{% else %}Sarvam AI voice: <strong>key not set</strong> (optional, the app works without it).{% endif %}
+  </p>
+  <p class="warn" id="browser-note" hidden></p>
+</section>
+
+<div class="phone-layout">
+  <section class="card">
+    <h2>Today's reminder calls <span class="muted">({{ today.strftime("%d %b %Y") }}, India time)</span></h2>
+    {% if calls %}
+    <ul class="call-list" id="call-list">
+      {% for call in calls %}
+      <li class="call" data-id="{{ call.id }}" data-medicine="{{ call.spoken_name }}">
+        <div>
+          <strong>{{ call.when }}</strong> &middot; {{ call.medicine }}
+          <div class="muted">{{ call.elder }} &middot; "{{ call.spoken_name }}"</div>
+          <div class="call-status" data-status="{{ call.status }}">{{ call.status_label }}{% if call.attempts %} &middot; {{ call.attempts }} attempt{{ "s" if call.attempts != 1 }}{% endif %}</div>
+        </div>
+        <button type="button" class="button pickup-btn" data-id="{{ call.id }}"{% if not call.can_ring and call.status != "scheduled" %} data-reopen="1"{% endif %}>
+          {% if call.can_ring %}&#128222; Ring{% else %}Open{% endif %}
+        </button>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>There are no reminder calls today. This usually means the app has no elder yet.</p>
+    <button type="button" class="button" id="seed-btn">Add the fictional demo elder</button>
+    {% endif %}
+    <p class="muted small">
+      The schedule was entered and verified by a caregiver. The app only records what the elder <em>reports</em>;
+      it cannot tell whether a medicine was really taken.
+    </p>
+  </section>
+
+  <section class="card phone" id="phone" aria-live="polite">
+    <h2 id="phone-title">Phone</h2>
+    <p class="muted" id="phone-idle">Press <strong>Ring</strong> on a reminder to start a call.</p>
+
+    <div id="phone-call" hidden>
+      <div class="ringing" id="ringing">
+        <p class="ring-text">&#128222; Incoming call from Dawai Saathi...</p>
+        <button type="button" class="button green" id="answer-btn">Pick up</button>
+        <button type="button" class="button grey" id="miss-btn">Do not answer</button>
+      </div>
+
+      <div id="in-call" hidden>
+        <div class="chat" id="chat"></div>
+
+        <div class="mic-row">
+          <button type="button" class="mic" id="mic-btn" aria-label="Speak your answer">
+            <span id="mic-icon">&#127908;</span>
+            <span id="mic-label">Tap and speak</span>
+          </button>
+          <button type="button" class="button grey" id="hangup-btn">Hang up</button>
+        </div>
+        <p class="muted small" id="mic-status" role="status"></p>
+
+        <p class="muted small">No microphone? Tap an example answer (shown as typed, not spoken):</p>
+        <div class="chips" id="chips">
+          <button type="button" class="chip" data-say="Haan, le li">Haan, le li</button>
+          <button type="button" class="chip" data-say="Abhi nahi">Abhi nahi</button>
+          <button type="button" class="chip" data-say="Dobara batao">Dobara batao</button>
+          <button type="button" class="chip" data-say="Mujhe samajh nahi aaya">Mujhe samajh nahi aaya</button>
+          <button type="button" class="chip" data-say="Maine BP wali goli li kya?">Maine BP wali goli li kya?</button>
+          <button type="button" class="chip" data-say="Mujhe madad chahiye">Mujhe madad chahiye</button>
+          <button type="button" class="chip" data-say="Hmm">Hmm</button>
+        </div>
+        <form id="say-form" class="say-form" autocomplete="off">
+          <input type="text" id="say-input" maxlength="500" placeholder="Or type what the elder says" aria-label="Type what the elder says">
+          <button type="submit" class="button">Send</button>
+        </form>
+      </div>
+    </div>
+  </section>
+</div>
+
+<section class="card" id="records" hidden>
+  <h2>Saved for this reminder <span class="muted">(what the elder reported)</span></h2>
+  <p id="rec-status" class="rec-status"></p>
+  <p class="muted small" id="rec-attempts"></p>
+  <ol class="rec-list" id="rec-list"></ol>
+  <p class="muted small">
+    The app saves only the words it heard, never the audio. A question, a repeat request or a different
+    medicine is never saved as "taken". <a href="/activity">See the full activity log</a>.
+  </p>
+</section>
+
+<script src="/static/voice.js"></script>
+{% endblock %}

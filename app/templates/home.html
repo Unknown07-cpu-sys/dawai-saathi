@@ -3,6 +3,19 @@
 {% block title %}Dashboard - {{ app_name }}{% endblock %}
 
 {% block content %}
+<section class="card hero-card">
+  <h2>Medicine reminders you answer by <em>speaking</em></h2>
+  <p>
+    Dawai Saathi calls an elder at the caregiver-set time, says the reminder in Hindi, listens to the answer
+    ("Le li", "Abhi nahi", "Dobara batao") and keeps an honest record of what the elder <em>reported</em>.
+    The elder needs only a phone call: no app, no typing.
+  </p>
+  <p>
+    <a class="button big" href="/voice">&#127908; Try the voice phone</a>
+    <a class="button grey" href="/activity">See the activity log</a>
+  </p>
+</section>
+
 <section class="stat-grid" aria-label="Totals">
   <div class="stat">
     <p class="stat-number" id="stat-elders">{{ summary.elder_count }}</p>
