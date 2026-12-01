@@ -17,7 +17,7 @@ shows the answer. The rules live in the service.
 
 import logging
 from dataclasses import asdict
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import Notification
-from app.services import demo_data, reminders, voice
+from app.services import demo_data, reminders, summary, voice
 from app.templating import templates
 from app.timeutil import to_ist, today_ist
 
@@ -109,19 +109,44 @@ def seed(db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 # Pages
 # ---------------------------------------------------------------------------
-@router.get("/voice", response_class=HTMLResponse)
-def voice_page(request: Request, db: Session = Depends(get_db)):
+PRACTICE_DAYS = 3  # today plus the next three days; a practice day is a fresh set of reminders for a repeat demo
+
+
+def _practice_day(day: str | None, today: date) -> date:
+    """The date asked for in ?day=YYYY-MM-DD, but only today or up to PRACTICE_DAYS days ahead; otherwise today."""
     try:
-        demo_data.ensure_today(db)  # the date may have changed since the server started
+        chosen = date.fromisoformat(day) if day else today
+    except ValueError:
+        return today
+    return chosen if today <= chosen <= today + timedelta(days=PRACTICE_DAYS) else today
+
+
+@router.get("/voice", response_class=HTMLResponse)
+def voice_page(request: Request, day: str | None = Query(None), db: Session = Depends(get_db)):
+    today = today_ist()
+    chosen = _practice_day(day, today)
+    try:
+        demo_data.ensure_day(db, chosen)  # the date may have changed since the server started
     except Exception:  # never let a reminder-creation problem hide the page
         db.rollback()
-        logger.exception("Could not create today's reminders")
+        logger.exception("Could not create the reminders for %s", chosen)
+    days = [
+        {
+            "date": today + timedelta(days=i),
+            "label": ("Today" if i == 0 else "Tomorrow" if i == 1 else (today + timedelta(days=i)).strftime("%d %b")),
+            "practice": i > 0,
+            "selected": today + timedelta(days=i) == chosen,
+        }
+        for i in range(PRACTICE_DAYS + 1)
+    ]
     return templates.TemplateResponse(
         request,
         "voice.html",
         {
-            "calls": voice.todays_calls(db),
-            "today": today_ist(),
+            "calls": voice.todays_calls(db, chosen),
+            "day": chosen,
+            "is_practice": chosen != today,
+            "days": days,
             "sarvam_key_set": bool(settings.sarvam_api_key),
         },
     )
@@ -168,5 +193,6 @@ def activity_page(request: Request, day: str | None = Query(None, alias="date"),
             "notes": notes,
             "counts": counts,
             "status_labels": reminders.STATUS_LABELS,
+            "daily": summary.daily_summary(db, chosen),
         },
     )

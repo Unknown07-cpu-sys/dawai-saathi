@@ -3,6 +3,7 @@
 {% block title %}Activity - {{ app_name }}{% endblock %}
 
 {% block content %}
+<div id="live" data-refresh-seconds="5">
 <section class="card">
   <div class="card-head">
     <h2>Activity for {{ day.strftime("%d %b %Y") }} <span class="muted">(India time)</span></h2>
@@ -18,6 +19,8 @@
     {% endfor %}
   </p>
 </section>
+
+{% include "_summary.html" %}
 
 <section class="card">
   <h2>Reminders and what the elder reported</h2>
@@ -71,4 +74,12 @@
   </ul>
   {% else %}<p>No notes yet.</p>{% endif %}
 </section>
+</div>
+
+<p class="muted small live-bar">
+  <span class="live-dot" id="live-dot"></span>
+  <span id="live-text">Live: this page refreshes by itself every 5 seconds.</span>
+  <button type="button" class="chip" id="live-toggle">Pause</button>
+</p>
+<script src="/static/activity.js"></script>
 {% endblock %}

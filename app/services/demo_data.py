@@ -7,6 +7,8 @@ caregiver-verified schedule items, and `ensure_today` makes sure today's reminde
 Both functions are safe to run again and again: they never add a second copy of anything.
 """
 
+from datetime import date
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -58,7 +60,14 @@ def seed_demo_data(db: Session) -> bool:
     return True
 
 
+def ensure_day(db: Session, day: date) -> int:
+    """Create the reminders of one Indian date for every verified, active schedule item. Returns how many are new.
+
+    A "practice day" (tomorrow, the day after) gives a fresh set of reminders, so a demo can be repeated
+    without deleting anything: reports are append-only records and are never erased."""
+    return reminders.generate_occurrences(db, day, day).created
+
+
 def ensure_today(db: Session) -> int:
-    """Create today's reminders (Indian date) for every verified, active schedule item. Returns how many are new."""
-    today = today_ist()
-    return reminders.generate_occurrences(db, today, today).created
+    """Create today's reminders (Indian date). Returns how many are new."""
+    return ensure_day(db, today_ist())

@@ -30,7 +30,10 @@ then `docker compose down` (add `-v` to also delete the demo database).
    (they are labelled **typed**, so a typed answer is never confused with a spoken one).
 3. See the saved records under the phone and on **Activity**: what the elder *reported*, each call attempt, and the
    caregiver notes (dashboard only, always "pending": nobody is contacted).
-4. On another reminder press **Ring**, then **Do not answer**, twice: after two missed calls the reminder becomes
+4. Open **Activity** in a second tab: it refreshes by itself every 5 seconds and shows the **daily summary for the caregiver**
+   (counts, one line per reminder, notes). Want to repeat the demo? Use the **Tomorrow (practice)** tab on the voice phone for a fresh
+   set of reminders; saved reports are never erased.
+5. On another reminder press **Ring**, then **Do not answer**, twice: after two missed calls the reminder becomes
    "No response" and one caregiver note is added. A missed call is never recorded as "not taken".
 
 ### What is real and what is simulated
@@ -71,7 +74,8 @@ Run the tests with `python -m pytest -q`.
 | `app/services/demo_data.py` | The fictional elder and today's reminders |
 | `app/services/intent.py`, `lexicon.py`, `reply_text.py` | Rule-based understanding and the fixed Hindi replies |
 | `Dockerfile`, `docker-compose.yml`, `.env.example` | One-command start; no secrets |
-| `tests/test_voice.py` | 50 tests for the voice flow, pages and Docker files |
+| `app/services/summary.py` | The caregiver daily summary (built only from saved records) |
+| `tests/test_voice.py`, `tests/test_summary.py` | 68 tests for the voice flow, summary, practice days, pages and Docker files |
 
 ### Known limits (honest list)
 
@@ -79,6 +83,7 @@ Run the tests with `python -m pytest -q`.
 - Hindi only. Marathi will be added only after a Marathi-speaking reviewer has checked every phrase.
 - Some unusual spellings of "not taken" or sentences about another person can be misread by the rule engine
   (see `M4_STAGE2_REPORT.md`). That is why every answer is shown back to the elder and stored as "reported".
+- No login yet: anyone who can open the page can see the dashboard. Fine for a fictional-data demo, not for real elders.
 - No real telephony yet (needs a paid provider and Indian regulatory steps). No real caregiver messaging yet.
 
 ---

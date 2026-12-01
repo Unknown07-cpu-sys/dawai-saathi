@@ -19,7 +19,18 @@
 
 <div class="phone-layout">
   <section class="card">
-    <h2>Today's reminder calls <span class="muted">({{ today.strftime("%d %b %Y") }}, India time)</span></h2>
+    <h2>{% if is_practice %}Practice reminder calls{% else %}Today's reminder calls{% endif %} <span class="muted">({{ day.strftime("%d %b %Y") }}, India time)</span></h2>
+    <nav class="day-tabs" aria-label="Choose a day">
+      {% for d in days %}
+      <a class="day-tab{% if d.selected %} selected{% endif %}" href="/voice{% if d.practice %}?day={{ d.date.isoformat() }}{% endif %}"{% if d.selected %} aria-current="page"{% endif %}>{{ d.label }}{% if d.practice %} <small>(practice)</small>{% endif %}</a>
+      {% endfor %}
+    </nav>
+    {% if is_practice %}
+    <p class="muted small">
+      A practice day is a fresh set of reminders so you can repeat the demo. Saved reports are never erased, so each
+      day keeps its own record (see <a href="/activity?date={{ day.isoformat() }}">Activity</a>).
+    </p>
+    {% endif %}
     {% if calls %}
     <ul class="call-list" id="call-list">
       {% for call in calls %}
@@ -36,7 +47,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p>There are no reminder calls today. This usually means the app has no elder yet.</p>
+    <p>There are no reminder calls for this day. This usually means the app has no elder yet.</p>
     <button type="button" class="button" id="seed-btn">Add the fictional demo elder</button>
     {% endif %}
     <p class="muted small">
@@ -64,6 +75,7 @@
             <span id="mic-icon">&#127908;</span>
             <span id="mic-label">Tap and speak</span>
           </button>
+          <button type="button" class="button grey" id="again-btn">&#128266; Hear again</button>
           <button type="button" class="button grey" id="hangup-btn">Hang up</button>
         </div>
         <p class="muted small" id="mic-status" role="status"></p>

@@ -1,0 +1,18 @@
+{# The caregiver's daily summary card. `daily` comes from app/services/summary.py #}
+<section class="card summary-card" id="daily-summary">
+  <div class="card-head">
+    <h2>Daily summary for the caregiver <span class="muted">({{ daily.day.strftime("%d %b %Y") }})</span></h2>
+  </div>
+  <p class="summary-headline">{{ daily.headline }}</p>
+  {% if daily.rows %}
+  <ul class="summary-list">
+    {% for item in daily.rows %}
+    <li class="status-{{ item.status }}"><strong>{{ item.time }}</strong> {{ item.medicine }} <span class="muted">({{ item.elder }})</span><br>{{ item.text }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p class="muted small">
+    Caregiver notes: {{ daily.notes_count }} ({{ daily.notes_pending }} pending).
+    This summary is shown here only; nothing has been sent to anyone. Every line is what the elder <em>reported</em>.
+  </p>
+</section>

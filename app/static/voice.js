@@ -17,6 +17,7 @@
   var listening = false;
   var recognition = null;
   var busy = false;            // true while waiting for the server, so a double tap is ignored
+  var lastSaid = "";           // the last sentence the phone spoke, for the "Hear again" button
 
   // ---------------------------------------------------------------- small helpers
   function addBubble(who, text, meta) {
@@ -64,6 +65,7 @@
   }
 
   function speak(text, then) {
+    lastSaid = text;
     if (!canSpeak) { if (then) then(); return; }
     var done = false;
     function finish() { if (!done) { done = true; if (then) then(); } }
@@ -261,7 +263,20 @@
     if (!canSpeak) problems.push("This browser cannot speak aloud; replies are shown as text.");
     if (problems.length) { note.textContent = problems.join(" "); note.hidden = false; }
     if (!SpeechRecognition) $("mic-btn").hidden = true;
-    if (canSpeak && window.speechSynthesis.onvoiceschanged !== undefined) window.speechSynthesis.onvoiceschanged = function () {};
+    // Many browsers load their voices a moment after the page opens: check again before warning about Hindi.
+    function checkHindiVoice() {
+      if (!canSpeak || hindiVoice()) { if (canSpeak) { note.hidden = problems.length === 0; } return; }
+      var hint = "No Hindi voice was found in this browser, so the reply may be read in another accent. " +
+                 "The Hindi text is always shown. For a spoken Hindi voice use Chrome or Edge with a Hindi voice installed.";
+      note.textContent = problems.concat([hint]).join(" ");
+      note.hidden = false;
+    }
+    if (canSpeak) {
+      window.speechSynthesis.onvoiceschanged = function () {
+        if (hindiVoice()) { note.textContent = problems.join(" "); note.hidden = problems.length === 0; }
+      };
+      window.setTimeout(checkHindiVoice, 2500);
+    }
 
     document.querySelectorAll(".pickup-btn").forEach(function (button) {
       button.addEventListener("click", function () {
@@ -271,6 +286,12 @@
     $("answer-btn").addEventListener("click", answer);
     $("miss-btn").addEventListener("click", missCall);
     $("hangup-btn").addEventListener("click", hangUp);
+    $("again-btn").addEventListener("click", function () {
+      if (!lastSaid) return;
+      stopListening();
+      speak(lastSaid, function () {});
+    });
+    if (!canSpeak) $("again-btn").hidden = true;
     $("mic-btn").addEventListener("click", function () {
       if (listening) stopListening(); else startListening();
     });

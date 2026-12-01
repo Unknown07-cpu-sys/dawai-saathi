@@ -530,3 +530,24 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
   .phone-layout { grid-template-columns: 1fr; }
   .site-header { flex-direction: column; align-items: flex-start; gap: 8px; }
 }
+
+/* ------------------------------------------------------------------ hackathon: summary, day tabs, live bar */
+.summary-card { border-left: 6px solid #1f5f8b; }
+.summary-headline { font-size: 1.1rem; font-weight: 700; margin: 4px 0 10px; }
+.summary-list { list-style: none; margin: 0 0 10px; padding: 0; }
+.summary-list li { padding: 8px 10px; border-left: 4px solid #d9dee3; background: #fbfcfd; margin-bottom: 6px; border-radius: 0 6px 6px 0; }
+.summary-list li.status-reported_taken { border-left-color: #1f7a4d; }
+.summary-list li.status-reported_not_taken { border-left-color: #d08a00; }
+.summary-list li.status-help_requested { border-left-color: #c0392b; background: #fff6f5; }
+.summary-list li.status-no_response, .summary-list li.status-unclear { border-left-color: #7b8794; }
+
+.day-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.day-tab { padding: 6px 12px; border: 1px solid #aab3bc; border-radius: 999px; text-decoration: none; color: #1c2530; background: white; font-size: 0.9rem; }
+.day-tab.selected { background: #1f5f8b; border-color: #1f5f8b; color: white; font-weight: 700; }
+.day-tab small { opacity: 0.8; }
+
+.live-bar { display: flex; align-items: center; gap: 8px; }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: #1f7a4d; display: inline-block; animation: pulse-dot 1.6s infinite; }
+.live-dot.off { background: #9aa5b1; animation: none; }
+.live-dot.error { background: #c0392b; }
+@keyframes pulse-dot { 0% { opacity: 1; } 50% { opacity: 0.35; } 100% { opacity: 1; } }

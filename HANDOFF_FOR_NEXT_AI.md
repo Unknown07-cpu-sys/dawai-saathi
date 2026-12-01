@@ -20,7 +20,7 @@ speech-to-text and text-to-speech (Web Speech API, `hi-IN`), so **no API key is 
 | Live link (optional) | Not done. |
 
 ## Verified vs not verified
-- Verified (run in the Linux sandbox): `python -m pytest -q` -> 6015 passed (includes 50 new tests in `tests/test_voice.py`);
+- Verified (run in the Linux sandbox): `python -m pytest -q` -> 6033 passed (includes 68 new tests in `tests/test_voice.py` and `tests/test_summary.py`);
   live server in a clean venv with an empty environment; a real headless Chromium click-through of Ring -> Pick up -> answers
   with no JavaScript errors; API flow with curl (taken, not taken, repeat, question, help, unclear x2, two missed calls).
 - NOT verified: `docker compose up` itself; real microphone and Hindi voice quality in Chrome/Edge on a laptop (headless
@@ -56,3 +56,7 @@ no keys -> 2:50 safety: reported, never verified.
 3. Dependencies and cost risk: browser speech (free) today; real calls need a paid telephony provider (India regulation,
 per-minute cost); Sarvam AI for better Hindi/Marathi speech (pay-as-you-go); fallback = typed buttons and the rule engine
 (no LLM cost)  4. Launch plan: family pilot of 10 elders, Maharashtra first, then Hindi belt; caregiver-paid.
+
+## Added after the first push (branch `real-product`, not in the submitted `main`)
+Caregiver daily summary (`app/services/summary.py`, shown on `/` and `/activity`), practice days (`/voice?day=YYYY-MM-DD`, today
+to +3 days), live-refreshing Activity page (`app/static/activity.js`), "Hear again" button and a Hindi-voice hint on the voice phone.
