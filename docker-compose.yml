@@ -12,6 +12,10 @@ services:
       SEED_DEMO_DATA: "1"
       # Optional. Empty means "key not set": the app still works with the browser's own voice.
       SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
+      # 1 = reminders ring by themselves at their due time (the /voice page must stay open). 0 = only the Ring button.
+      DIALLER_ENABLED: "${DIALLER_ENABLED:-0}"
+      RING_SECONDS: "${RING_SECONDS:-60}"
+      RETRY_DELAY_SECONDS: "${RETRY_DELAY_SECONDS:-300}"
     volumes:
       - dawai-data:/app/data
     healthcheck:

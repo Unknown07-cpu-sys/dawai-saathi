@@ -25,6 +25,21 @@ class Settings:
     database_url: str
     max_call_attempts: int
     sarvam_api_key: str
+    # The automatic dialler (app/services/dialler.py). Off unless DIALLER_ENABLED=1.
+    dialler_enabled: bool
+    dialler_tick_seconds: int  # how often the background loop looks for calls to ring or expire
+    ring_seconds: int  # how long a call rings before it counts as "no answer"
+    retry_delay_seconds: int  # waiting time between the first call and the retry
+    late_grace_seconds: int  # a call this much later than planned is skipped (the system was off), not faked
+
+
+def _int_env(name: str, default: int, minimum: int = 1) -> int:
+    """A whole number from an environment variable; a missing, empty or silly value gives the default."""
+    try:
+        value = int(os.getenv(name, "").strip())
+    except ValueError:
+        return default
+    return value if value >= minimum else default
 
 
 def load_settings() -> Settings:
@@ -38,6 +53,11 @@ def load_settings() -> Settings:
         max_call_attempts=2,
         # Empty until Milestone 5. This value must never be printed or logged.
         sarvam_api_key=os.getenv("SARVAM_API_KEY", ""),
+        dialler_enabled=os.getenv("DIALLER_ENABLED", "").strip().lower() in ("1", "true", "yes"),
+        dialler_tick_seconds=_int_env("DIALLER_TICK_SECONDS", 10),
+        ring_seconds=_int_env("RING_SECONDS", 60),
+        retry_delay_seconds=_int_env("RETRY_DELAY_SECONDS", 300),
+        late_grace_seconds=_int_env("LATE_GRACE_SECONDS", 1800),
     )
 
 

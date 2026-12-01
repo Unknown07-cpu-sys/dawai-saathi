@@ -14,7 +14,22 @@
     Voice engine: your browser's built-in speech (no key needed).
     {% if sarvam_key_set %}Sarvam AI key: set (not used in this build).{% else %}Sarvam AI voice: <strong>key not set</strong> (optional, the app works without it).{% endif %}
   </p>
+  <p class="muted" id="dialler-note" data-enabled="{{ 'yes' if dialler_enabled else 'no' }}">
+    {% if dialler_enabled %}
+    Automatic ringing: <strong>ON</strong>. At each reminder time this phone rings for {{ ring_seconds }} seconds; if nobody
+    picks up it is recorded as "no answer" and rings once more after {{ retry_delay_seconds // 60 }} minute(s). Keep this page open.
+    {% else %}
+    Automatic ringing: <strong>OFF</strong> (start the app with <code>DIALLER_ENABLED=1</code> to let reminders ring by themselves).
+    {% endif %}
+  </p>
   <p class="warn" id="browser-note" hidden></p>
+</section>
+
+<section class="card incoming" id="incoming" hidden role="alert">
+  <p class="ring-text" id="incoming-text">&#128222; Incoming call</p>
+  <button type="button" class="button green" id="incoming-answer">Pick up</button>
+  <button type="button" class="button grey" id="incoming-dismiss">Not now</button>
+  <p class="muted small" id="incoming-hint">Tap anywhere on this page once so your browser allows the ring sound.</p>
 </section>
 
 <div class="phone-layout">

@@ -36,6 +36,15 @@ then `docker compose down` (add `-v` to also delete the demo database).
 5. On another reminder press **Ring**, then **Do not answer**, twice: after two missed calls the reminder becomes
    "No response" and one caregiver note is added. A missed call is never recorded as "not taken".
 
+### Automatic calls (real-product step R2)
+
+Start with `DIALLER_ENABLED=1` (Docker: `DIALLER_ENABLED=1 docker compose up --build`; PowerShell: `$env:DIALLER_ENABLED = "1"`) and
+reminders **ring by themselves**: at the due time the `/voice` page shows an *Incoming call* banner with a ring sound (tap the page once so the
+browser allows sound). Not picked up within `RING_SECONDS` (60) -> recorded as "no answer"; after `RETRY_DELAY_SECONDS` (300) it rings once more;
+not picked up again -> "No response" and one caregiver dashboard note. A missed call is never a report and never "not taken". If the system was
+off at the due time (`LATE_GRACE_SECONDS`), nothing is recorded because no call was made. To try it, add a schedule a minute or two ahead on the
+dashboard, or set a short `RING_SECONDS` / `RETRY_DELAY_SECONDS`. Code: `app/services/dialler.py`.
+
 ### What is real and what is simulated
 
 | Part | In this prototype |
@@ -74,8 +83,9 @@ Run the tests with `python -m pytest -q`.
 | `app/services/demo_data.py` | The fictional elder and today's reminders |
 | `app/services/intent.py`, `lexicon.py`, `reply_text.py` | Rule-based understanding and the fixed Hindi replies |
 | `Dockerfile`, `docker-compose.yml`, `.env.example` | One-command start; no secrets |
+| `app/services/dialler.py` | The automatic dialler: ring windows, no-answer, retry, no response |
 | `app/services/summary.py` | The caregiver daily summary (built only from saved records) |
-| `tests/test_voice.py`, `tests/test_summary.py` | 68 tests for the voice flow, summary, practice days, pages and Docker files |
+| `tests/test_voice.py`, `tests/test_summary.py`, `tests/test_dialler.py` | 95 tests for the voice flow, summary, practice days, pages and Docker files |
 
 ### Known limits (honest list)
 

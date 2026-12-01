@@ -4,6 +4,7 @@ These tests use the fictional demo elder only. They never touch data/dawai.db an
 """
 
 import pathlib
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select
@@ -12,6 +13,11 @@ from app.models import CallAttempt, Elder, ElderReport, Medicine, Notification, 
 from app.services import demo_data, voice
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def fake_settings(key):
+    """Just the settings the voice page reads, so a test can choose the Sarvam key."""
+    return SimpleNamespace(sarvam_api_key=key, dialler_enabled=False, ring_seconds=60, retry_delay_seconds=300)
 
 
 @pytest.fixture
@@ -95,7 +101,7 @@ def test_home_page_leads_to_the_voice_phone(client):
 
 
 def test_voice_page_says_key_not_set_and_lists_todays_calls(client, seeded, monkeypatch):
-    monkeypatch.setattr("app.routes.voice.settings", type("S", (), {"sarvam_api_key": ""})())
+    monkeypatch.setattr("app.routes.voice.settings", fake_settings(""))
     html = client.get("/voice").text
     assert "key not set" in html
     assert html.count('class="call"') == 3
@@ -104,7 +110,7 @@ def test_voice_page_says_key_not_set_and_lists_todays_calls(client, seeded, monk
 
 
 def test_voice_page_never_prints_the_key(client, seeded, monkeypatch):
-    monkeypatch.setattr("app.routes.voice.settings", type("S", (), {"sarvam_api_key": "sk-SECRET-123"})())
+    monkeypatch.setattr("app.routes.voice.settings", fake_settings("sk-SECRET-123"))
     html = client.get("/voice").text
     assert "sk-SECRET-123" not in html
     assert "Sarvam AI key: set" in html

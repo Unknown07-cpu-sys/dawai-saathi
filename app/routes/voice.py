@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import Notification
-from app.services import demo_data, reminders, summary, voice
+from app.services import demo_data, dialler, reminders, summary, voice
 from app.templating import templates
 from app.timeutil import to_ist, today_ist
 
@@ -90,6 +90,12 @@ def no_answer(occurrence_id: int, db: Session = Depends(get_db)):
         _fail(error)
 
 
+@router.get("/api/voice/ringing")
+def ringing(db: Session = Depends(get_db)):
+    """Calls that are ringing right now. The voice page asks every few seconds. Read only."""
+    return {"enabled": settings.dialler_enabled, "ringing": dialler.ringing_calls(db)}
+
+
 @router.get("/api/voice/{occurrence_id}/state")
 def state(occurrence_id: int, db: Session = Depends(get_db)):
     try:
@@ -148,6 +154,9 @@ def voice_page(request: Request, day: str | None = Query(None), db: Session = De
             "is_practice": chosen != today,
             "days": days,
             "sarvam_key_set": bool(settings.sarvam_api_key),
+            "dialler_enabled": settings.dialler_enabled,
+            "ring_seconds": settings.ring_seconds,
+            "retry_delay_seconds": settings.retry_delay_seconds,
         },
     )
 

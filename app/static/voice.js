@@ -255,6 +255,73 @@
     document.querySelectorAll(".call").forEach(function (el) { el.classList.remove("selected"); });
   }
 
+  // ---------------------------------------------------------------- automatic incoming calls
+  var ringingId = null;        // the reminder that is ringing now (null when none)
+  var dismissedId = null;      // the elder pressed "Not now" for this one; do not show it again while it rings
+  var audioContext = null;
+  var ringTimer = null;
+  var baseTitle = document.title;
+
+  function unlockAudio() {
+    try {
+      var AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (AudioContext && !audioContext) audioContext = new AudioContext();
+      if (audioContext && audioContext.state === "suspended") audioContext.resume();
+      if (audioContext) $("incoming-hint").hidden = true;
+    } catch (e) { /* no ring sound; the banner still shows */ }
+  }
+
+  function beep() {
+    if (!audioContext || audioContext.state !== "running") return;
+    var oscillator = audioContext.createOscillator();
+    var gain = audioContext.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = 660;
+    gain.gain.value = 0.15;
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + 0.35);
+  }
+
+  function showRinging(call) {
+    ringingId = call.id;
+    $("incoming-text").textContent = "\uD83D\uDCDE Incoming call: " + call.when + " " + call.medicine +
+      " (" + call.elder + ") | rings for " + call.seconds_left + " s more";
+    $("incoming").hidden = false;
+    document.title = "\uD83D\uDCDE Incoming call - " + baseTitle;
+    if (!ringTimer) { beep(); ringTimer = window.setInterval(beep, 2000); }
+  }
+
+  function hideRinging() {
+    ringingId = null;
+    $("incoming").hidden = true;
+    document.title = baseTitle;
+    if (ringTimer) { window.clearInterval(ringTimer); ringTimer = null; }
+  }
+
+  function pollRinging() {
+    if (current) { hideRinging(); return; }  // already on a call
+    api("GET", "/api/voice/ringing").then(function (data) {
+      var first = data.ringing.filter(function (c) { return c.id !== dismissedId; })[0];
+      if (first) showRinging(first); else hideRinging();
+      if (!data.ringing.some(function (c) { return c.id === dismissedId; })) dismissedId = null;
+    }).catch(function () { /* the next poll tries again */ });
+  }
+
+  function initIncoming() {
+    document.addEventListener("click", unlockAudio);
+    document.addEventListener("keydown", unlockAudio);
+    $("incoming-answer").addEventListener("click", function () {
+      var id = ringingId;
+      hideRinging();
+      if (id !== null) { openCall(id, true); }
+    });
+    $("incoming-dismiss").addEventListener("click", function () { dismissedId = ringingId; hideRinging(); });
+    pollRinging();
+    window.setInterval(pollRinging, 3000);
+  }
+
   // ---------------------------------------------------------------- wiring
   function init() {
     var note = $("browser-note");
@@ -313,4 +380,5 @@
   }
 
   init();
+  initIncoming();
 })();

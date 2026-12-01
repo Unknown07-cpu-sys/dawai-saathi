@@ -139,7 +139,7 @@ def _clean_text(text) -> str:
 # ---------------------------------------------------------------------------
 # 1. The elder picks up
 # ---------------------------------------------------------------------------
-def start_call(db: Session, occurrence_id: int) -> dict:
+def start_call(db: Session, occurrence_id: int, now=None) -> dict:
     """Record an ANSWERED call attempt (once) and return the spoken reminder."""
     occurrence = _load(db, occurrence_id)
     if _answered_attempt(occurrence) is None:
@@ -148,7 +148,7 @@ def start_call(db: Session, occurrence_id: int) -> dict:
         if next_no is None:
             raise VoiceError("no_attempt_left", note)
         try:
-            reminders.record_attempt(db, occurrence.id, next_no, "answered")
+            reminders.record_attempt(db, occurrence.id, next_no, "answered", now=now)
         except reminders.ReminderError as error:
             raise VoiceError(error.code, error.message) from error
         db.refresh(occurrence)
@@ -162,7 +162,7 @@ def start_call(db: Session, occurrence_id: int) -> dict:
 # ---------------------------------------------------------------------------
 # 2. The elder did not pick up
 # ---------------------------------------------------------------------------
-def record_no_answer(db: Session, occurrence_id: int) -> dict:
+def record_no_answer(db: Session, occurrence_id: int, now=None) -> dict:
     """Record an unanswered attempt. After the second one the reminder becomes 'no_response' and the caregiver
     gets ONE dashboard note (pending). A missed call is never a report and never 'not taken'."""
     occurrence = _load(db, occurrence_id)
@@ -171,7 +171,7 @@ def record_no_answer(db: Session, occurrence_id: int) -> dict:
     if next_no is None:
         raise VoiceError("no_attempt_left", note)
     try:
-        result = reminders.record_attempt(db, occurrence.id, next_no, "no_answer")
+        result = reminders.record_attempt(db, occurrence.id, next_no, "no_answer", now=now)
     except reminders.ReminderError as error:
         raise VoiceError(error.code, error.message) from error
 

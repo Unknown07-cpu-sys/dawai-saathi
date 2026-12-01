@@ -60,3 +60,10 @@ per-minute cost); Sarvam AI for better Hindi/Marathi speech (pay-as-you-go); fal
 ## Added after the first push (branch `real-product`, not in the submitted `main`)
 Caregiver daily summary (`app/services/summary.py`, shown on `/` and `/activity`), practice days (`/voice?day=YYYY-MM-DD`, today
 to +3 days), live-refreshing Activity page (`app/static/activity.js`), "Hear again" button and a Hindi-voice hint on the voice phone.
+
+## R2 automatic dialler (branch `real-product`)
+`app/services/dialler.py` + loop in `app/main.py` (only when `DIALLER_ENABLED=1`) + `GET /api/voice/ringing` + incoming-call banner in
+`voice.js`. Ring state is NOT stored: it is worked out from the clock and saved call attempts. No schema change, no new library.
+Checked in the sandbox: 27 dialler tests, 7 hand-made code breakages (5 caught, 2 equivalent), and a real-browser run (rang at the due
+time, unanswered -> "No answer", retry rang, pick-up, report saved, no JS errors). NOT run on Windows or with a real microphone.
+See `ROADMAP_REAL_PRODUCT.md` for what comes next.
