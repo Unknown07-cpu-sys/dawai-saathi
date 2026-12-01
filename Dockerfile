@@ -15,7 +15,7 @@ RUN pip install -r requirements.txt
 # Our own code
 COPY app ./app
 COPY tests ./tests
-COPY pytest.ini README.md ./
+COPY pytest.ini README.md Dockerfile docker-compose.yml .env.example ./
 
 # The SQLite database lives here (docker-compose.yml keeps it in a named volume)
 RUN mkdir -p /app/data
