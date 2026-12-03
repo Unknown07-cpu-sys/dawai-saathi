@@ -19,10 +19,26 @@ docker compose up --build
 Then open **http://localhost:3000**. The first screen is the caregiver dashboard with a big **Try the voice phone** button
 (or go straight to http://localhost:3000/voice). A fictional elder ("Kamla Devi (demo)") with three caregiver-verified
 reminders is added automatically on the first start. **No `.env` file and no API key are needed.** To stop: `Ctrl+C`,
-then `docker compose down` (add `-v` to also delete the demo database).
+then `docker compose down`. **Never add `-v`:** it deletes the database volume, which now holds the caregiver accounts and all records.
+
+### Sign in (real-product step R1)
+
+Every page now needs a caregiver account. The first screen is **Sign in**.
+
+- **First time:** click **Create a caregiver account** (use a made-up name and an email like `rohan@example.com`, and a password of 10+ characters).
+  On a database that already had the demo elder, the **first** account that registers becomes the owner of that elder; later accounts start empty
+  and see only their own elders. Another caregiver can never open your elder's pages, even by typing the address (they get "Not found").
+- **Sign out** (button in the page header, next to "Signed in as ...") ends every login of that caregiver on every browser.
+- Passwords are stored only as a salted scrypt hash. The login cookie is signed with `SESSION_SECRET`. Leave it empty for the local demo (a
+  random one is made at each start, so you sign in again after a restart). To keep logins, put your own long secret in `.env`
+  (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). With `APP_ENV=production` the app refuses to start without a strong one.
+- Existing databases are upgraded automatically and safely (a new `caregivers` table and an `elders.caregiver_id` column; no row is lost).
+- No "forgot password" yet, and anyone can register: fine on one laptop with fictional data, **not** for a public server.
+- Details, decisions and the Windows test checklist: `R1_REPORT.md`.
 
 ### Try it (2 minutes)
 
+0. Sign in (or create an account, see above).
 1. Open **Voice phone** and press **Ring** on the 8:00 BP reminder, then **Pick up**.
 2. The phone speaks the reminder in Hindi. Tap **Tap and speak** (Chrome or Edge, allow the microphone) and say
    *"Haan, le li"*, *"Abhi nahi"*, *"Dobara batao"*, *"Mujhe samajh nahi aaya"*, *"Maine BP wali goli li kya?"* or *"Mujhe madad chahiye"*.
@@ -71,7 +87,8 @@ $env:SEED_DEMO_DATA = "1"
 python -m uvicorn app.main:app --port 3000
 ```
 
-Run the tests with `python -m pytest -q`.
+Run the tests with `python -m pytest -q`. On Linux with Python 3.12 the full suite gives **6281 passed** (R1). The Windows and Docker runs of R1
+have **not** been verified yet. Every test uses its own throw-away database; none touches `data\dawai.db`.
 
 ### Where the hackathon code is
 
@@ -85,6 +102,9 @@ Run the tests with `python -m pytest -q`.
 | `Dockerfile`, `docker-compose.yml`, `.env.example` | One-command start; no secrets |
 | `app/services/dialler.py` | The automatic dialler: ring windows, no-answer, retry, no response |
 | `app/services/summary.py` | The caregiver daily summary (built only from saved records) |
+| `app/security.py`, `app/services/auth.py`, `app/routes/auth.py` | R1: sign-in cookie, CSRF, password hashing, register/login/logout, login throttle |
+| `app/services/ownership.py` | R1: "does this record belong to this caregiver?" Used by every service; foreign and missing records both give 404 |
+| `app/migrations.py` | R1: safe, repeatable upgrade of an existing database (never deletes or recreates) |
 | `tests/test_voice.py`, `tests/test_summary.py`, `tests/test_dialler.py` | 95 tests for the voice flow, summary, practice days, pages and Docker files |
 
 ### Known limits (honest list)
@@ -93,12 +113,20 @@ Run the tests with `python -m pytest -q`.
 - Hindi only. Marathi will be added only after a Marathi-speaking reviewer has checked every phrase.
 - Some unusual spellings of "not taken" or sentences about another person can be misread by the rule engine
   (see `M4_STAGE2_REPORT.md`). That is why every answer is shown back to the elder and stored as "reported".
-- No login yet: anyone who can open the page can see the dashboard. Fine for a fictional-data demo, not for real elders.
+- Sign-in exists (R1), but registration is open to anyone, there is no password reset, and the login throttle is in memory only. Fine for a
+  fictional-data demo on one laptop; restrict registration and use HTTPS before any public deployment.
+- **Not safe for real elders.** The rule engine can still save a wrong "taken" for `maine ni le li`, `dadi ne le li`, `papa ne goli le li`,
+  `sugar goli le li` (and a bare `le li` needs a decision). A native Hindi reviewer and separate classifier work are required first
+  (details in `R1_REPORT.md`, section 7). `lexicon.py` has deliberately not been changed.
 - No real telephony yet (needs a paid provider and Indian regulatory steps). No real caregiver messaging yet.
 
 ---
 
-**Current stage: Milestone 3 of 9 (reminder engine).** On top of the caregiver dashboard (Milestone 2),
+**Everything below this line is the older Milestone 3 guide, kept for history (its test counts and "no login" remarks are out of date).
+The current work is on branch `real-product`: R1 (sign-in and ownership) and R2 (automatic dialler) are built. See `R1_REPORT.md` and
+`ROADMAP_REAL_PRODUCT.md`.**
+
+**Old stage: Milestone 3 of 9 (reminder engine).** On top of the caregiver dashboard (Milestone 2),
 the new **Reminders** page turns every **verified, active** schedule into reminder records, one per
 medicine and date, and keeps track of up to **two simulated call attempts** per reminder.
 Nothing makes a real call, sends a message, listens to anyone, or reads a prescription yet.
@@ -309,7 +337,7 @@ check it, and it never calls an elder's report "verified".
   database file would skip it. Adding a database-level guard would change a table and needs a migration; it is
   not done in this milestone.
 - An existing schedule item still cannot be edited, deleted or verified later. To fix one, add a new item.
-- There is no login. The dashboard is for running on one laptop with fictional data. Do not put it
+- (Milestone 3 wording.) There was no login then; R1 added one. Still: run it on one laptop with fictional data and do not put it
   on the internet with real data.
 - Times typed in schedules are Indian Standard Time. Times stored by the system (consent, verification,
   attempts, creation) are kept in UTC and shown as IST.
