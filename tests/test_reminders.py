@@ -814,12 +814,17 @@ def test_requests_at_the_same_moment_never_create_duplicates(tmp_path, identical
 
 
 # ---------------------------------------------------------------------------
-# H. Milestone 3 changes no table
+# H. The tables only change on purpose
 # ---------------------------------------------------------------------------
 
-# The tables exactly as Milestone 2 left them (generated from the Milestone 2 code, not typed by hand):
-# for each table, its columns in order, and the names of its CHECK and UNIQUE rules.
+# The tables as they are now: for each table, its columns in order, and the names of its CHECK and UNIQUE rules.
+# Milestone 3 changed nothing. R1 added the table "caregivers" and the column "elders.caregiver_id" ON PURPOSE,
+# with a safe migration (app/migrations.py, tests/test_migration.py).
 EXPECTED_LAYOUT = {
+    "caregivers": (
+        ["id", "email", "name", "password_hash", "session_epoch", "created_at"],
+        ["uq_caregivers_email"],
+    ),
     "call_attempts": (
         ["id", "occurrence_id", "attempt_no", "channel", "started_at", "ended_at", "outcome"],
         ["ck_attempts_channel", "ck_attempts_number_positive", "ck_attempts_outcome", "uq_attempt_number_per_occurrence"],
@@ -831,7 +836,7 @@ EXPECTED_LAYOUT = {
     ),
     "elders": (
         ["id", "name", "address_as", "phone", "language", "caregiver_name", "consent_given",
-         "consent_recorded_at", "created_at"],
+         "consent_recorded_at", "created_at", "caregiver_id"],
         ["ck_elders_language"],
     ),
     "medicines": (["id", "elder_id", "name", "spoken_name", "instruction_text", "created_at"], []),
@@ -853,7 +858,7 @@ EXPECTED_LAYOUT = {
 EXPECTED_TRIGGERS = ["elder_reports_no_delete", "elder_reports_no_update"]
 
 
-def test_milestone_3_did_not_change_any_table(db):
+def test_the_tables_are_exactly_the_expected_ones(db):
     """If this fails, a table was changed. That is only allowed on purpose: update this list AND write
     a safe migration that keeps everybody's existing data (never "delete your database")."""
     from sqlalchemy import inspect

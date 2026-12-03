@@ -53,9 +53,10 @@ def _describe(row: reminders.ReminderRow) -> str:
     return f"{label} (said at {said.strftime('%H:%M')} IST)."
 
 
-def daily_summary(db: Session, day: date) -> dict:
-    """The summary of one Indian date: counts, a headline, one line per reminder and the caregiver-note count."""
-    rows = reminders.reminders_for_date(db, day)
+def daily_summary(db: Session, day: date, *, caregiver_id: int) -> dict:
+    """The summary of one Indian date for ONE caregiver's elders: counts, a headline, one line per reminder and
+    the caregiver-note count. (The notes are looked up only for those reminders, so they are the caregiver's too.)"""
+    rows = reminders.reminders_for_date(db, day, caregiver_id=caregiver_id)
     counts = {key: 0 for key in reminders.STATUS_LABELS}
     items = []
     for row in rows:

@@ -551,3 +551,9 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .live-dot.off { background: #9aa5b1; animation: none; }
 .live-dot.error { background: #c0392b; }
 @keyframes pulse-dot { 0% { opacity: 1; } 50% { opacity: 0.35; } 100% { opacity: 1; } }
+
+/* ---- Sign in (R1) ---- */
+.auth-card { max-width: 440px; margin-left: auto; margin-right: auto; }
+.signout-form { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.signout-form .button { padding: 6px 12px; }
+.signed-in-as { font-size: 0.9rem; }

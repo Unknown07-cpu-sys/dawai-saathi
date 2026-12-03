@@ -9,14 +9,14 @@ from sqlalchemy import select
 from app.models import Elder, ElderReport, ReminderOccurrence
 from app.services import demo_data, summary
 from app.timeutil import today_ist
+from helpers_auth import DEFAULT_CAREGIVER_ID, ensure_caregiver, seed_owned_demo
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture
 def seeded(db):
-    demo_data.seed_demo_data(db)
-    demo_data.ensure_today(db)
+    seed_owned_demo(db)  # the demo elder, owned by the default demo caregiver (R1)
     return db
 
 
@@ -39,7 +39,7 @@ def say(client, occurrence_id, text):
 # Daily summary
 # ---------------------------------------------------------------------------
 def test_summary_of_an_empty_day(db):
-    result = summary.daily_summary(db, today_ist())
+    result = summary.daily_summary(db, today_ist(), caregiver_id=DEFAULT_CAREGIVER_ID)
     assert result["total"] == 0
     assert result["headline"] == "No reminders for this day."
     assert result["rows"] == []
@@ -47,7 +47,7 @@ def test_summary_of_an_empty_day(db):
 
 
 def test_summary_before_anything_happens(seeded):
-    result = summary.daily_summary(seeded, today_ist())
+    result = summary.daily_summary(seeded, today_ist(), caregiver_id=DEFAULT_CAREGIVER_ID)
     assert result["total"] == 3
     assert result["counts"]["scheduled"] == 3
     assert result["headline"] == "3 reminders: 3 nothing reported yet."
@@ -63,7 +63,7 @@ def test_summary_counts_each_kind_of_outcome(client, seeded):
     client.post(f"/api/voice/{ids['20:00']}/no-answer")
     client.post(f"/api/voice/{ids['20:00']}/no-answer")
     seeded.expire_all()
-    result = summary.daily_summary(seeded, today_ist())
+    result = summary.daily_summary(seeded, today_ist(), caregiver_id=DEFAULT_CAREGIVER_ID)
     assert result["counts"]["reported_taken"] == 1
     assert result["counts"]["help_requested"] == 1
     assert result["counts"]["no_response"] == 1
@@ -84,7 +84,7 @@ def test_summary_text_never_claims_verification_or_contact(client, seeded):
     pick_up(client, ids["14:00"])
     say(client, ids["14:00"], "Mujhe madad chahiye")
     seeded.expire_all()
-    text = summary.daily_summary(seeded, today_ist())["text"].lower()
+    text = summary.daily_summary(seeded, today_ist(), caregiver_id=DEFAULT_CAREGIVER_ID)["text"].lower()
     for banned in ("verified by", "confirmed", "has been notified", "was contacted", "caregiver was called"):
         assert banned not in text
     assert "what the elder reported" in text
@@ -94,11 +94,11 @@ def test_a_question_or_repeat_changes_nothing_in_the_summary(client, seeded):
     ids = ids_for(seeded, today_ist())
     pick_up(client, ids["08:00"])
     seeded.expire_all()
-    before = summary.daily_summary(seeded, today_ist())["text"]
+    before = summary.daily_summary(seeded, today_ist(), caregiver_id=DEFAULT_CAREGIVER_ID)["text"]
     say(client, ids["08:00"], "Maine BP wali goli li kya?")
     say(client, ids["08:00"], "Dobara batao")
     seeded.expire_all()
-    assert summary.daily_summary(seeded, today_ist())["text"] == before
+    assert summary.daily_summary(seeded, today_ist(), caregiver_id=DEFAULT_CAREGIVER_ID)["text"] == before
     assert "1 call attempt. Nothing reported yet." in before
 
 
@@ -154,8 +154,8 @@ def test_a_practice_day_report_is_kept_apart_from_today(client, seeded):
     pick_up(client, practice)
     say(client, practice, "Haan, le li")
     seeded.expire_all()
-    assert summary.daily_summary(seeded, today_ist())["counts"]["reported_taken"] == 0
-    assert summary.daily_summary(seeded, tomorrow)["counts"]["reported_taken"] == 1
+    assert summary.daily_summary(seeded, today_ist(), caregiver_id=DEFAULT_CAREGIVER_ID)["counts"]["reported_taken"] == 0
+    assert summary.daily_summary(seeded, tomorrow, caregiver_id=DEFAULT_CAREGIVER_ID)["counts"]["reported_taken"] == 1
     assert len(seeded.scalars(select(ElderReport)).all()) == 1
 
 

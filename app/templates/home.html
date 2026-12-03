@@ -3,6 +3,7 @@
 {% block title %}Dashboard - {{ app_name }}{% endblock %}
 
 {% block content %}
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
 <section class="card hero-card">
   <h2>Medicine reminders you answer by <em>speaking</em></h2>
   <p>

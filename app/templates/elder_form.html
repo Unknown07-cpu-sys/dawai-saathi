@@ -14,6 +14,7 @@
   {% endif %}
 
   <form method="post" action="/elders" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="field">
       <label for="name">Elder's name (required)</label>
       <input type="text" id="name" name="name" maxlength="100" value="{{ values.get('name', '') }}">

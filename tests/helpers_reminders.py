@@ -9,6 +9,7 @@ from datetime import date, datetime
 from sqlalchemy import select
 
 from app.models import Elder, Medicine, ReminderOccurrence, ScheduleItem
+from helpers_auth import DEFAULT_CAREGIVER_ID, ensure_caregiver
 
 # A fixed "now" (naive UTC, as the database stores it). 04:30 UTC is 10:00 in India.
 FIXED_NOW = datetime(2026, 11, 12, 4, 30, 0)
@@ -29,6 +30,10 @@ def make_elder(db, **changes) -> Elder:
         consent_given=True,
     )
     values.update(changes)
+    # Since R1 every elder belongs to a caregiver. By default: the demo caregiver (id 1), created if missing.
+    owner = values.setdefault("caregiver_id", DEFAULT_CAREGIVER_ID)
+    if owner is not None:
+        ensure_caregiver(db, owner)
     elder = Elder(**values)
     db.add(elder)
     db.commit()

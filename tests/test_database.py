@@ -29,7 +29,10 @@ from app.models import (
 )
 from app.timeutil import utcnow
 
+# R1 added ONE table (caregivers) and ONE column (elders.caregiver_id). That was done on purpose, with a
+# safe migration (app/migrations.py) and tests (tests/test_migration.py). If this list changes again, do the same.
 EXPECTED_TABLES = {
+    "caregivers",
     "elders",
     "medicines",
     "schedule_items",
@@ -96,7 +99,7 @@ def add_report(db, occurrence, **changes):
 # --- the tests ---
 
 
-def test_all_seven_tables_exist(engine):
+def test_all_eight_tables_exist(engine):
     assert set(inspect(engine).get_table_names()) == EXPECTED_TABLES
 
 

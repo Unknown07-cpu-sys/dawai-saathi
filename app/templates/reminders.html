@@ -19,6 +19,7 @@
      Unverified items are ignored. Running this again never creates a reminder twice.
      At most {{ max_range_days }} days at a time. Dates are Indian dates.</p>
   <form method="post" action="/reminders/generate" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="date-row">
       <div class="field">
         <label for="start_date">From (required)</label>
@@ -100,6 +101,7 @@
         <td>
           {% if row.next_attempt_no %}
           <form method="post" action="/reminders/{{ row.occurrence.id }}/attempts" class="attempt-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="attempt_no" value="{{ row.next_attempt_no }}">
             <label for="outcome-{{ row.occurrence.id }}">Attempt {{ row.next_attempt_no }} of {{ max_attempts }}: what happened?</label>
             <select id="outcome-{{ row.occurrence.id }}" name="outcome">

@@ -13,6 +13,10 @@ JSON (used by app/static/voice.js; you can also try them with curl, see README)
 
 As in the other route files, a route only reads the request, asks the service (app/services/voice.py) and
 shows the answer. The rules live in the service.
+
+Since R1 every address needs a signed-in caregiver and only reaches that caregiver's own elders: another caregiver's
+reminder gives the same 404 as one that does not exist, the "ringing" list never contains another caregiver's elder,
+and the activity page shows only your own reports, attempts and notes.
 """
 
 import logging
@@ -28,8 +32,9 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import Notification
-from app.services import demo_data, dialler, reminders, summary, voice
+from app.models import Caregiver, Elder, Notification
+from app.security import require_caregiver
+from app.services import demo_data, dialler, ownership, reminders, summary, voice
 from app.templating import templates
 from app.timeutil import to_ist, today_ist
 
@@ -66,49 +71,51 @@ def _fail(error: voice.VoiceError):
 # JSON for the voice phone
 # ---------------------------------------------------------------------------
 @router.post("/api/voice/{occurrence_id}/pickup")
-def pickup(occurrence_id: int, db: Session = Depends(get_db)):
+def pickup(occurrence_id: int, db: Session = Depends(get_db), owner: Caregiver = Depends(require_caregiver)):
     try:
-        return voice.start_call(db, occurrence_id)
+        return voice.start_call(db, occurrence_id, caregiver_id=owner.id)
     except voice.VoiceError as error:
         _fail(error)
 
 
 @router.post("/api/voice/{occurrence_id}/reply")
-def reply(occurrence_id: int, body: ReplyIn, db: Session = Depends(get_db)):
+def reply(
+    occurrence_id: int, body: ReplyIn, db: Session = Depends(get_db), owner: Caregiver = Depends(require_caregiver)
+):
     try:
-        turn = voice.handle_reply(db, occurrence_id, body.text, body.source)
+        turn = voice.handle_reply(db, occurrence_id, body.text, body.source, caregiver_id=owner.id)
     except voice.VoiceError as error:
         _fail(error)
     return asdict(turn)
 
 
 @router.post("/api/voice/{occurrence_id}/no-answer")
-def no_answer(occurrence_id: int, db: Session = Depends(get_db)):
+def no_answer(occurrence_id: int, db: Session = Depends(get_db), owner: Caregiver = Depends(require_caregiver)):
     try:
-        return voice.record_no_answer(db, occurrence_id)
+        return voice.record_no_answer(db, occurrence_id, caregiver_id=owner.id)
     except voice.VoiceError as error:
         _fail(error)
 
 
 @router.get("/api/voice/ringing")
-def ringing(db: Session = Depends(get_db)):
-    """Calls that are ringing right now. The voice page asks every few seconds. Read only."""
-    return {"enabled": settings.dialler_enabled, "ringing": dialler.ringing_calls(db)}
+def ringing(db: Session = Depends(get_db), owner: Caregiver = Depends(require_caregiver)):
+    """Calls that are ringing right now for THIS caregiver's elders. The voice page asks every few seconds. Read only."""
+    return {"enabled": settings.dialler_enabled, "ringing": dialler.ringing_calls(db, caregiver_id=owner.id)}
 
 
 @router.get("/api/voice/{occurrence_id}/state")
-def state(occurrence_id: int, db: Session = Depends(get_db)):
+def state(occurrence_id: int, db: Session = Depends(get_db), owner: Caregiver = Depends(require_caregiver)):
     try:
-        return voice.occurrence_state(db, occurrence_id)
+        return voice.occurrence_state(db, occurrence_id, caregiver_id=owner.id)
     except voice.VoiceError as error:
         _fail(error)
 
 
 @router.post("/api/demo/seed")
-def seed(db: Session = Depends(get_db)):
-    """Add the fictional demo elder (only when the app has no elder at all), then today's reminders."""
-    added = demo_data.seed_demo_data(db)
-    created = demo_data.ensure_today(db)
+def seed(db: Session = Depends(get_db), owner: Caregiver = Depends(require_caregiver)):
+    """Add the fictional demo elder for THIS caregiver (once; a second click adds nothing), then today's reminders."""
+    added = demo_data.seed_demo_data(db, owner.id)
+    created = demo_data.ensure_today(db, owner.id)
     return {"seeded": added, "reminders_created": created}
 
 
@@ -128,11 +135,16 @@ def _practice_day(day: str | None, today: date) -> date:
 
 
 @router.get("/voice", response_class=HTMLResponse)
-def voice_page(request: Request, day: str | None = Query(None), db: Session = Depends(get_db)):
+def voice_page(
+    request: Request,
+    day: str | None = Query(None),
+    db: Session = Depends(get_db),
+    owner: Caregiver = Depends(require_caregiver),
+):
     today = today_ist()
     chosen = _practice_day(day, today)
     try:
-        demo_data.ensure_day(db, chosen)  # the date may have changed since the server started
+        demo_data.ensure_day(db, chosen, owner.id)  # the date may have changed since the server started
     except Exception:  # never let a reminder-creation problem hide the page
         db.rollback()
         logger.exception("Could not create the reminders for %s", chosen)
@@ -149,7 +161,7 @@ def voice_page(request: Request, day: str | None = Query(None), db: Session = De
         request,
         "voice.html",
         {
-            "calls": voice.todays_calls(db, chosen),
+            "calls": voice.todays_calls(db, chosen, caregiver_id=owner.id),
             "day": chosen,
             "is_practice": chosen != today,
             "days": days,
@@ -162,12 +174,17 @@ def voice_page(request: Request, day: str | None = Query(None), db: Session = De
 
 
 @router.get("/activity", response_class=HTMLResponse)
-def activity_page(request: Request, day: str | None = Query(None, alias="date"), db: Session = Depends(get_db)):
+def activity_page(
+    request: Request,
+    day: str | None = Query(None, alias="date"),
+    db: Session = Depends(get_db),
+    owner: Caregiver = Depends(require_caregiver),
+):
     try:
         chosen = date.fromisoformat(day) if day else today_ist()
     except ValueError:
         chosen = today_ist()
-    rows = reminders.reminders_for_date(db, chosen)
+    rows = reminders.reminders_for_date(db, chosen, caregiver_id=owner.id)
     entries = []
     for row in rows:
         reports = sorted(row.occurrence.reports, key=lambda r: r.id, reverse=True)
@@ -188,7 +205,13 @@ def activity_page(request: Request, day: str | None = Query(None, alias="date"),
                 ],
             }
         )
-    notes = db.scalars(select(Notification).order_by(Notification.id.desc()).limit(20)).all()
+    notes = db.scalars(
+        select(Notification)
+        .join(Elder, Elder.id == Notification.elder_id)
+        .where(ownership.owned_by(owner.id))  # only notes about this caregiver's own elders
+        .order_by(Notification.id.desc())
+        .limit(20)
+    ).all()
     counts = {}
     for entry in entries:
         key = entry["row"].occurrence.status
@@ -202,6 +225,6 @@ def activity_page(request: Request, day: str | None = Query(None, alias="date"),
             "notes": notes,
             "counts": counts,
             "status_labels": reminders.STATUS_LABELS,
-            "daily": summary.daily_summary(db, chosen),
+            "daily": summary.daily_summary(db, chosen, caregiver_id=owner.id),
         },
     )

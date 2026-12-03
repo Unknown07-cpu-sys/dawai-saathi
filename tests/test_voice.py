@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 
 from app.models import CallAttempt, Elder, ElderReport, Medicine, Notification, ReminderOccurrence, ScheduleItem
 from app.services import demo_data, voice
+from helpers_auth import DEFAULT_CAREGIVER_ID, ensure_caregiver, seed_owned_demo
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -22,8 +23,7 @@ def fake_settings(key):
 
 @pytest.fixture
 def seeded(db):
-    demo_data.seed_demo_data(db)
-    demo_data.ensure_today(db)
+    seed_owned_demo(db)  # the demo elder, owned by the default demo caregiver (R1)
     return db
 
 
@@ -57,7 +57,8 @@ def pick_up(client, occurrence_id):
 # Demo data
 # ---------------------------------------------------------------------------
 def test_seed_creates_one_fictional_elder_with_three_verified_medicines(db):
-    assert demo_data.seed_demo_data(db) is True
+    assert demo_data.seed_demo_data(db) is True  # the start-up seed: no caregiver yet, so the elder has no owner
+    assert db.scalar(select(Elder)).caregiver_id is None
     assert count(db, Elder) == 1
     assert count(db, Medicine) == 3
     assert count(db, ScheduleItem) == 3
@@ -389,7 +390,7 @@ def test_an_elder_without_consent_cannot_be_called(client, seeded):
     seeded.scalar(select(Elder)).consent_given = False
     seeded.commit()
     assert client.post(f"/api/voice/{bp}/pickup").status_code == 409
-    assert voice.todays_calls(seeded) == []
+    assert voice.todays_calls(seeded, caregiver_id=DEFAULT_CAREGIVER_ID) == []
 
 
 # ---------------------------------------------------------------------------

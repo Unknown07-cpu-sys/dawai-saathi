@@ -37,13 +37,23 @@
 
   function setMicStatus(text) { $("mic-status").textContent = text || ""; }
 
+  // The page carries a secret CSRF token (see app/security.py). Every request that can change something sends it back.
+  function csrfToken() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute("content") : "";
+  }
+
   function api(method, url, body) {
-    var options = { method: method, headers: {} };
+    var options = { method: method, headers: { "X-CSRF-Token": csrfToken() }, credentials: "same-origin" };
     if (body !== undefined) {
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(body);
     }
     return fetch(url, options).then(function (response) {
+      if (response.status === 401) {          // the login ended: go to the sign-in page
+        window.location.href = "/login";
+        throw new Error("Please sign in again.");
+      }
       return response.json().then(function (data) {
         if (!response.ok) {
           var detail = data && data.detail;

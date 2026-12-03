@@ -7,6 +7,9 @@ Three addresses:
 
 As in the caregiver pages, the route only reads the form, asks the service, and shows the answer.
 The rules (who gets a reminder, the limit of two attempts) live in app/services/reminders.py.
+
+Since R1 these pages show and change only the signed-in caregiver's own elders' reminders. A reminder that belongs
+to somebody else gives the same 404 as one that does not exist.
 """
 
 import logging
@@ -19,6 +22,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
+from app.models import Caregiver
+from app.security import require_caregiver
 from app.services import reminder_forms, reminders
 from app.services.forms import FormResult
 from app.templating import templates
@@ -53,6 +58,7 @@ def _status_for(error: reminders.ReminderError) -> int:
 def _page(
     request: Request,
     db: Session,
+    owner: Caregiver,
     day: date,
     *,
     notice: str | None = None,
@@ -69,7 +75,7 @@ def _page(
         {
             "today": today,
             "day": day,
-            "rows": reminders.reminders_for_date(db, day),
+            "rows": reminders.reminders_for_date(db, day, caregiver_id=owner.id),
             "notice": notice,
             "banner_error": banner_error,
             "generate_values": generate_form.values if generate_form else default_values,
@@ -90,6 +96,7 @@ def show_reminders(
     day: str | None = Query(None, alias="date"),
     notice: str | None = None,
     db: Session = Depends(get_db),
+    owner: Caregiver = Depends(require_caregiver),
 ):
     """The reminder page for one day. With no ?date= it shows today (Indian date)."""
     if day is None:
@@ -100,39 +107,45 @@ def show_reminders(
             chosen, banner, status = today_ist(), "That date is not valid. Showing today instead.", 422
         else:
             banner, status = None, 200
-    return _page(request, db, chosen, notice=NOTICES.get(notice or ""), banner_error=banner, status_code=status)
+    return _page(request, db, owner, chosen, notice=NOTICES.get(notice or ""), banner_error=banner, status_code=status)
 
 
 @router.post("/reminders/generate", response_class=HTMLResponse)
-async def generate_reminders(request: Request, db: Session = Depends(get_db)):
+async def generate_reminders(
+    request: Request, db: Session = Depends(get_db), owner: Caregiver = Depends(require_caregiver)
+):
     """Create the reminders of a date range. Running it twice is harmless, so after a successful
     run the page is simply shown (no redirect): a browser refresh cannot create anything twice."""
     form = await request.form()
     checked = reminder_forms.validate_generate_form(_text_fields(form), today_ist())
     if not checked.ok:
         banner = "Please fix the messages below. Nothing was created."
-        return _page(request, db, today_ist(), banner_error=banner, generate_form=checked, status_code=422)
+        return _page(request, db, owner, today_ist(), banner_error=banner, generate_form=checked, status_code=422)
 
     start, end = checked.cleaned["start_date"], checked.cleaned["end_date"]
     try:
-        result = reminders.generate_occurrences(db, start, end)
+        result = reminders.generate_occurrences(db, start, end, caregiver_id=owner.id)
     except reminders.ReminderError as error:
         banner = f"Nothing was created. {error.message}"
-        return _page(request, db, start, banner_error=banner, generate_form=checked, status_code=_status_for(error))
+        return _page(
+            request, db, owner, start, banner_error=banner, generate_form=checked, status_code=_status_for(error)
+        )
     except SQLAlchemyError:
         logger.exception("Creating reminders failed")  # the details go to the server log, not the page
         banner = "Nothing was created: the database could not finish the job. Please try again."
-        return _page(request, db, start, banner_error=banner, generate_form=checked, status_code=503)
+        return _page(request, db, owner, start, banner_error=banner, generate_form=checked, status_code=503)
 
     # Show the first day of the range that has a reminder, so the new reminders are in view.
-    first_day = reminders.first_reminder_date(db, start, end)
-    return _page(request, db, first_day or start, generate_form=checked, result=result)
+    first_day = reminders.first_reminder_date(db, start, end, caregiver_id=owner.id)
+    return _page(request, db, owner, first_day or start, generate_form=checked, result=result)
 
 
 @router.post("/reminders/{occurrence_id}/attempts", response_class=HTMLResponse)
-async def add_attempt(occurrence_id: int, request: Request, db: Session = Depends(get_db)):
+async def add_attempt(
+    occurrence_id: int, request: Request, db: Session = Depends(get_db), owner: Caregiver = Depends(require_caregiver)
+):
     """Record one SIMULATED call attempt. The backend decides whether it is allowed."""
-    occurrence = reminders.get_occurrence(db, occurrence_id)
+    occurrence = reminders.get_occurrence(db, occurrence_id, caregiver_id=owner.id)
     if occurrence is None:
         raise HTTPException(status_code=404, detail="Reminder not found")
     day = occurrence.due_date
@@ -141,20 +154,20 @@ async def add_attempt(occurrence_id: int, request: Request, db: Session = Depend
     checked = reminder_forms.validate_attempt_form(_text_fields(form))
     if not checked.ok:
         banner = "Nothing was saved. " + " ".join(checked.errors.values())
-        return _page(request, db, day, banner_error=banner, status_code=422)
+        return _page(request, db, owner, day, banner_error=banner, status_code=422)
 
     try:
         outcome = reminders.record_attempt(
-            db, occurrence_id, checked.cleaned["attempt_no"], checked.cleaned["outcome"]
+            db, occurrence_id, checked.cleaned["attempt_no"], checked.cleaned["outcome"], caregiver_id=owner.id
         )
     except reminders.ReminderError as error:
         return _page(
-            request, db, day, banner_error=f"Nothing was saved. {error.message}", status_code=_status_for(error)
+            request, db, owner, day, banner_error=f"Nothing was saved. {error.message}", status_code=_status_for(error)
         )
     except SQLAlchemyError:
         logger.exception("Recording a call attempt failed")
         banner = "Nothing was saved: the database could not finish the job. Please try again."
-        return _page(request, db, day, banner_error=banner, status_code=503)
+        return _page(request, db, owner, day, banner_error=banner, status_code=503)
 
     notice = "attempt_recorded" if outcome.created else "attempt_repeated"
     return RedirectResponse(f"/reminders?date={day.isoformat()}&notice={notice}", status_code=303)

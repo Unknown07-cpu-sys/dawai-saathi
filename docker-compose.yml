@@ -2,6 +2,9 @@
 # Then open http://localhost:3000  (the Dawai Saathi dashboard; the voice phone is at /voice)
 #
 # No .env file and no secret key are needed. Optional settings go in .env (see .env.example).
+# Sign-in: the first person to register on a new or upgraded database becomes the owner of the demo elder.
+# The login cookie is signed with SESSION_SECRET. Left empty, a random secret is made at every start, so people
+# sign in again after a restart. To keep logins across restarts, put your own SESSION_SECRET in .env.
 services:
   app:
     build: .
@@ -12,6 +15,11 @@ services:
       SEED_DEMO_DATA: "1"
       # Optional. Empty means "key not set": the app still works with the browser's own voice.
       SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
+      # Sign-in (R1). Values come from your .env or your terminal; nothing secret is written in this file.
+      SESSION_SECRET: "${SESSION_SECRET:-}"
+      APP_ENV: "${APP_ENV:-}"
+      SESSION_HOURS: "${SESSION_HOURS:-8}"
+      SESSION_COOKIE_SECURE: "${SESSION_COOKIE_SECURE:-}"
       # 1 = reminders ring by themselves at their due time (the /voice page must stay open). 0 = only the Ring button.
       DIALLER_ENABLED: "${DIALLER_ENABLED:-0}"
       RING_SECONDS: "${RING_SECONDS:-60}"

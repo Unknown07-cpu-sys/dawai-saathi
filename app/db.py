@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import settings
+from app.migrations import upgrade
 from app.models import Base
 
 
@@ -57,8 +58,11 @@ SessionLocal = sessionmaker(bind=engine)
 
 
 def init_db(target_engine: Engine = engine) -> None:
-    """Create every table that does not exist yet. Safe to run as many times as you like."""
+    """Create every table that does not exist yet, then upgrade an older database (app/migrations.py).
+
+    Safe to run as many times as you like. It never deletes data."""
     Base.metadata.create_all(target_engine)
+    upgrade(target_engine)
 
 
 def get_db() -> Iterator[Session]:

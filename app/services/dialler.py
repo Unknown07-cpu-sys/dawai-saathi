@@ -28,8 +28,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import ReminderOccurrence
-from app.services import reminders, voice
+from app.models import Elder, Medicine, ReminderOccurrence, ScheduleItem
+from app.services import ownership, reminders, voice
 from app.timeutil import IST_OFFSET, to_ist, today_ist, utcnow
 
 logger = logging.getLogger(__name__)
@@ -86,25 +86,37 @@ def ring_window(occurrence: ReminderOccurrence, policy: Policy) -> Window | None
     return Window(occurrence, len(attempts) + 1, start, start + timedelta(seconds=policy.ring_seconds))
 
 
-def _candidates(db: Session, now: datetime) -> list[ReminderOccurrence]:
-    """Reminders that could be ringing now: today's and yesterday's (a call just before midnight)."""
+def _candidates(db: Session, now: datetime, caregiver_id: int | None = None) -> list[ReminderOccurrence]:
+    """Reminders that could be ringing now: today's and yesterday's (a call just before midnight).
+
+    Whose (R1): with `caregiver_id` only that caregiver's elders (what the voice page of a signed-in caregiver may
+    see ring). Without it every elder that has an owner (the background loop works for everybody). An elder with
+    no owner is never called."""
     today = today_ist(now)
     days = [today - timedelta(days=1), today]
+    owner = Elder.caregiver_id.is_not(None) if caregiver_id is None else ownership.owned_by(caregiver_id)
     return list(
         db.scalars(
             select(ReminderOccurrence)
-            .where(ReminderOccurrence.due_date.in_(days), ReminderOccurrence.status == "scheduled")
+            .join(ScheduleItem, ScheduleItem.id == ReminderOccurrence.schedule_item_id)
+            .join(Medicine, Medicine.id == ScheduleItem.medicine_id)
+            .join(Elder, Elder.id == Medicine.elder_id)
+            .where(ReminderOccurrence.due_date.in_(days), ReminderOccurrence.status == "scheduled", owner)
             .order_by(ReminderOccurrence.due_date, ReminderOccurrence.due_time, ReminderOccurrence.id)
         )
     )
 
 
-def ringing_calls(db: Session, now: datetime | None = None, policy: Policy | None = None) -> list[dict]:
-    """The calls that are ringing right now (read only; nothing is saved)."""
+def ringing_calls(
+    db: Session, now: datetime | None = None, policy: Policy | None = None, *, caregiver_id: int | None = None
+) -> list[dict]:
+    """The calls that are ringing right now (read only; nothing is saved).
+
+    The web page always passes `caregiver_id`, so a caregiver's phone never rings for another caregiver's elder."""
     moment = now if now is not None else utcnow()
     rules = policy or Policy.from_settings()
     calls = []
-    for occurrence in _candidates(db, moment):
+    for occurrence in _candidates(db, moment, caregiver_id):
         window = ring_window(occurrence, rules)
         if window is None or not (window.start <= moment < window.end):
             continue

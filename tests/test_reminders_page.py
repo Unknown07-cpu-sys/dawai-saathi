@@ -21,6 +21,7 @@ from app.db import get_db, init_db, make_engine
 from app.main import app
 from app.models import CallAttempt, ReminderOccurrence
 from app.services import reminder_forms, reminders
+from helpers_auth import DEFAULT_CAREGIVER_ID, ensure_caregiver, signed_in_client
 from helpers_reminders import FIXED_NOW, THU, count_rows, make_elder, make_item, make_medicine, make_occurrence, make_world
 
 ALL_DAYS = ["0", "1", "2", "3", "4", "5", "6"]
@@ -532,7 +533,9 @@ def _pretend_browser_for(database_file):
             session.close()
 
     app.dependency_overrides[get_db] = use_this_file
-    return TestClient(app), engine
+    with factory() as setup:
+        ensure_caregiver(setup)  # the account the signed-in test browser belongs to
+    return signed_in_client(DEFAULT_CAREGIVER_ID), engine
 
 
 def test_reminders_attempts_and_the_refusal_survive_a_restart(tmp_path, today_is_thursday_12_november):

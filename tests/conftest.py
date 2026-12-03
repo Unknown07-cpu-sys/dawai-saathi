@@ -10,12 +10,21 @@ that the real server starts. That is why the manual startup check in README.md
 ("Mandatory completion check") must also pass before Milestone 1 counts as finished.
 """
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import sessionmaker
+import os
+import secrets
 
-from app.db import get_db, init_db, make_engine
-from app.main import app
+# The login cookie needs a signing secret. The tests use a random one that exists only in memory for this run,
+# set BEFORE the app is imported. (It must never be a fixed value, and it is never written anywhere.)
+os.environ["SESSION_SECRET"] = secrets.token_urlsafe(48)
+os.environ.pop("APP_ENV", None)
+
+import pytest  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from app.db import get_db, init_db, make_engine  # noqa: E402
+from app.main import app  # noqa: E402
+from helpers_auth import DEFAULT_CAREGIVER_ID, ensure_caregiver, signed_in_client  # noqa: E402
+from app.services.auth import login_throttle  # noqa: E402
 
 
 @pytest.fixture
@@ -35,9 +44,18 @@ def db(engine):
     session.close()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_login_throttle():
+    """The wrong-password counter lives in memory; every test starts with an empty one."""
+    login_throttle.reset()
+    yield
+    login_throttle.reset()
+
+
 @pytest.fixture
 def client(engine):
-    """A pretend browser. It talks to the real app, but the app uses the test database."""
+    """A pretend browser, SIGNED IN as the default demo caregiver (id 1). It talks to the real app, but the
+    app uses the test database. For a browser that is not signed in, use helpers_auth.anonymous_client()."""
     test_session_factory = sessionmaker(bind=engine)
 
     def use_test_database():
@@ -49,7 +67,9 @@ def client(engine):
 
     # "Whenever a route asks for get_db, give it the test database instead."
     app.dependency_overrides[get_db] = use_test_database
+    with test_session_factory() as setup:
+        ensure_caregiver(setup)  # the account that the signed-in test browser belongs to
     # No "with" here on purpose: "with TestClient(app)" would run the lifespan startup code
     # and create the real data/dawai.db. Without it the lifespan is NOT run (see the top of this file).
-    yield TestClient(app)
+    yield signed_in_client(DEFAULT_CAREGIVER_ID)
     app.dependency_overrides.clear()

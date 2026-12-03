@@ -30,6 +30,7 @@ from app.models import (
 )
 from app.services import caregiver, forms
 from app.timeutil import utcnow
+from helpers_auth import DEFAULT_CAREGIVER_ID, ensure_caregiver, signed_in_client
 
 
 # ---------------------------------------------------------------------------
@@ -618,8 +619,11 @@ def test_unverified_and_verified_schedules_are_each_labelled_correctly(client):
 
     assert page.count("UNVERIFIED</span>") == 1
     assert page.count("Verified by caregiver</span>") == 1
-    # The earlier time is listed first, and it is the unverified one.
-    assert page.index("08:00") < page.index("09:00")
+    # The earlier time is listed first, and it is the unverified one. Only the schedule table is searched:
+    # the page header also shows the consent time (the current clock time), which would otherwise make this
+    # test fail for one minute every day (at exactly 08:00 or 09:00 Indian time).
+    schedule = page[page.index("Medicine schedule") :]
+    assert schedule.index("08:00") < schedule.index("09:00")
     assert page.index("UNVERIFIED</span>") < page.index("Verified by caregiver</span>")
 
 
@@ -814,11 +818,13 @@ def test_required_10_a_schedule_cannot_be_added_to_an_elder_that_does_not_exist(
 
 def test_required_10_the_service_itself_also_refuses_another_elders_medicine(db):
     """Even if a route forgot to check, the service function checks again (a second lock)."""
-    first = caregiver.create_elder(db, forms.validate_elder_form(elder_form()).cleaned)
+    ensure_caregiver(db)
+    owner = DEFAULT_CAREGIVER_ID
+    first = caregiver.create_elder(db, forms.validate_elder_form(elder_form()).cleaned, caregiver_id=owner)
     second = caregiver.create_elder(
-        db, forms.validate_elder_form(elder_form(name="Shanta Joshi", phone="+910000000002")).cleaned
+        db, forms.validate_elder_form(elder_form(name="Shanta Joshi", phone="+910000000002")).cleaned, caregiver_id=owner
     )
-    medicine = caregiver.add_medicine(db, first, forms.validate_medicine_form(medicine_form()).cleaned)
+    medicine = caregiver.add_medicine(db, first, forms.validate_medicine_form(medicine_form()).cleaned, caregiver_id=owner)
     cleaned = {
         "medicine_id": medicine.id,
         "time_of_day": "08:30",
@@ -828,9 +834,9 @@ def test_required_10_the_service_itself_also_refuses_another_elders_medicine(db)
     }
 
     with pytest.raises(ValueError, match="does not belong to this elder"):
-        caregiver.add_schedule_item(db, second, cleaned)
+        caregiver.add_schedule_item(db, second, cleaned, caregiver_id=owner)
     with pytest.raises(ValueError, match="does not belong to this elder"):
-        caregiver.add_schedule_item(db, first, {**cleaned, "medicine_id": 999})
+        caregiver.add_schedule_item(db, first, {**cleaned, "medicine_id": 999}, caregiver_id=owner)
 
     assert count_rows(db, ScheduleItem) == 0
 
@@ -849,8 +855,10 @@ def test_required_10_the_form_check_itself_refuses_another_elders_medicine():
 
 def test_the_service_never_attaches_verification_details_to_an_unverified_item(db):
     """The second lock: even if a caller passes a name by mistake, an unverified item stays empty."""
-    elder = caregiver.create_elder(db, forms.validate_elder_form(elder_form()).cleaned)
-    medicine = caregiver.add_medicine(db, elder, forms.validate_medicine_form(medicine_form()).cleaned)
+    ensure_caregiver(db)
+    owner = DEFAULT_CAREGIVER_ID
+    elder = caregiver.create_elder(db, forms.validate_elder_form(elder_form()).cleaned, caregiver_id=owner)
+    medicine = caregiver.add_medicine(db, elder, forms.validate_medicine_form(medicine_form()).cleaned, caregiver_id=owner)
 
     item = caregiver.add_schedule_item(
         db,
@@ -862,6 +870,7 @@ def test_the_service_never_attaches_verification_details_to_an_unverified_item(d
             "verified": False,
             "verified_by": "Someone who should be ignored",
         },
+        caregiver_id=owner,
     )
 
     db.expire_all()
@@ -897,7 +906,9 @@ def _pretend_browser_for(database_file):
             session.close()
 
     app.dependency_overrides[get_db] = use_this_file
-    return TestClient(app), engine
+    with factory() as setup:
+        ensure_caregiver(setup)  # the account the signed-in test browser belongs to
+    return signed_in_client(DEFAULT_CAREGIVER_ID), engine
 
 
 def test_required_11_profiles_and_schedules_survive_a_restart(tmp_path):

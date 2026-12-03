@@ -43,6 +43,7 @@ from app.models import (
     ReminderOccurrence,
     ScheduleItem,
 )
+from app.services import ownership
 from app.timeutil import utcnow
 
 # Reminders are created for at most this many days in one request. It keeps one click small.
@@ -153,7 +154,7 @@ class GenerationResult:
 
 
 def generate_occurrences(
-    db: Session, start_date: date, end_date: date, *, now: datetime | None = None
+    db: Session, start_date: date, end_date: date, *, now: datetime | None = None, caregiver_id: int | None = None
 ) -> GenerationResult:
     """Create the reminders that are due from start_date to end_date (Indian dates, both included).
 
@@ -162,6 +163,9 @@ def generate_occurrences(
 
     `now` is the UTC time written into created_at; tests pass a fixed value.
     Raises ReminderError for a bad date range. Any other error rolls everything back.
+
+    WHOSE schedules (R1): with `caregiver_id` only that caregiver's elders. Without it (the automatic dialler,
+    which works for everybody) every elder that HAS an owner. An elder with no owner is never touched.
     """
     days = days_in_range(start_date, end_date)
     moment = now if now is not None else utcnow()
@@ -170,9 +174,13 @@ def generate_occurrences(
     try:
         # Rule 1: ONLY active AND verified items. (verified_by / verified_at are re-checked even
         # though the database already insists on them for a verified item.)
+        owned = Elder.caregiver_id.is_not(None) if caregiver_id is None else ownership.owned_by(caregiver_id)
         items = db.scalars(
             select(ScheduleItem)
+            .join(Medicine, Medicine.id == ScheduleItem.medicine_id)
+            .join(Elder, Elder.id == Medicine.elder_id)
             .where(
+                owned,
                 ScheduleItem.active.is_(True),
                 ScheduleItem.verified.is_(True),
                 ScheduleItem.verified_by.is_not(None),
@@ -180,7 +188,13 @@ def generate_occurrences(
             )
             .order_by(ScheduleItem.id)  # oldest entry first: it "owns" the reminder if two are identical
         ).all()
-        all_items = db.scalar(select(func.count()).select_from(ScheduleItem))
+        all_items = db.scalar(
+            select(func.count())
+            .select_from(ScheduleItem)
+            .join(Medicine, Medicine.id == ScheduleItem.medicine_id)
+            .join(Elder, Elder.id == Medicine.elder_id)
+            .where(owned)
+        )
         result.items_used = len(items)
         result.ignored_items = all_items - len(items)
 
@@ -299,6 +313,7 @@ def record_attempt(
     *,
     channel: str = "simulator",
     now: datetime | None = None,
+    caregiver_id: int | None = None,
 ) -> AttemptResult:
     """Record that attempt number `attempt_no` to reach the elder ended with `outcome`.
 
@@ -317,6 +332,8 @@ def record_attempt(
       no_retry_needed           attempt 1 was answered, and a retry is only for calls not answered
       bad_attempt_no / bad_outcome / bad_channel   the request itself is malformed
 
+    With `caregiver_id` (the web pages always pass it) a reminder of another caregiver's elder is "not_found".
+
     The second attempt that is not answered turns the reminder into "no_response". Nothing else
     ever changes the status here: a missed call is not a report and not "not taken".
     """
@@ -324,7 +341,11 @@ def record_attempt(
     moment = now if now is not None else utcnow()
 
     try:
-        occurrence = db.get(ReminderOccurrence, occurrence_id)
+        occurrence = (
+            db.get(ReminderOccurrence, occurrence_id)
+            if caregiver_id is None
+            else ownership.get_owned_occurrence(db, occurrence_id, caregiver_id)
+        )
         if occurrence is None:
             raise ReminderError("not_found", "That reminder does not exist.")
         if attempt_no > _max_attempts():
@@ -477,28 +498,36 @@ def next_attempt_for(occurrence: ReminderOccurrence, attempts: list[CallAttempt]
     return candidate, ""
 
 
-def get_occurrence(db: Session, occurrence_id: int) -> ReminderOccurrence | None:
-    return db.get(ReminderOccurrence, occurrence_id)
+def get_occurrence(db: Session, occurrence_id: int, *, caregiver_id: int) -> ReminderOccurrence | None:
+    """The reminder, or None if it does not exist OR its elder belongs to another caregiver."""
+    return ownership.get_owned_occurrence(db, occurrence_id, caregiver_id)
 
 
-def first_reminder_date(db: Session, start_date: date, end_date: date) -> date | None:
-    """The earliest date from start_date to end_date that has a reminder, or None."""
+def first_reminder_date(db: Session, start_date: date, end_date: date, *, caregiver_id: int) -> date | None:
+    """The earliest date from start_date to end_date that has a reminder of this caregiver's elders, or None."""
     return db.scalar(
         select(ReminderOccurrence.due_date)
-        .where(ReminderOccurrence.due_date >= start_date, ReminderOccurrence.due_date <= end_date)
+        .join(ScheduleItem, ScheduleItem.id == ReminderOccurrence.schedule_item_id)
+        .join(Medicine, Medicine.id == ScheduleItem.medicine_id)
+        .join(Elder, Elder.id == Medicine.elder_id)
+        .where(
+            ReminderOccurrence.due_date >= start_date,
+            ReminderOccurrence.due_date <= end_date,
+            ownership.owned_by(caregiver_id),
+        )
         .order_by(ReminderOccurrence.due_date)
         .limit(1)
     )
 
 
-def reminders_for_date(db: Session, day: date) -> list[ReminderRow]:
-    """All reminders due on one Indian date, earliest time first, then by elder."""
+def reminders_for_date(db: Session, day: date, *, caregiver_id: int) -> list[ReminderRow]:
+    """All reminders due on one Indian date for this caregiver's elders, earliest time first, then by elder."""
     found = db.execute(
         select(ReminderOccurrence, Medicine, Elder)
         .join(ScheduleItem, ScheduleItem.id == ReminderOccurrence.schedule_item_id)
         .join(Medicine, Medicine.id == ScheduleItem.medicine_id)
         .join(Elder, Elder.id == Medicine.elder_id)
-        .where(ReminderOccurrence.due_date == day)
+        .where(ReminderOccurrence.due_date == day, ownership.owned_by(caregiver_id))
         .order_by(ReminderOccurrence.due_time, Elder.id, ReminderOccurrence.id)
         .options(selectinload(ReminderOccurrence.attempts))
     ).all()

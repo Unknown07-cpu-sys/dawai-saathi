@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import CallAttempt, ElderReport, Notification, ReminderOccurrence
-from app.services import reminders
+from app.services import ownership, reminders
 from app.services.intent import classify, get_lexicon, phrase_tokens, prepare
 from app.services.reply_text import get_reply_text
 from app.timeutil import to_ist, utcnow
@@ -108,8 +108,16 @@ def reminder_greeting(occurrence: ReminderOccurrence) -> str:
 # ---------------------------------------------------------------------------
 # Loading and checking
 # ---------------------------------------------------------------------------
-def _load(db: Session, occurrence_id: int) -> ReminderOccurrence:
-    occurrence = db.get(ReminderOccurrence, occurrence_id)
+def _load(db: Session, occurrence_id: int, caregiver_id: int | None = None) -> ReminderOccurrence:
+    """The reminder. With `caregiver_id` (the web pages always pass it) only if its elder belongs to that caregiver.
+    Without it (the automatic dialler) any reminder whose elder HAS an owner. A foreign reminder, a missing one and
+    one of an unowned elder all give the same "not_found"."""
+    if caregiver_id is None:
+        occurrence = db.get(ReminderOccurrence, occurrence_id)
+        if occurrence is not None and occurrence.schedule_item.medicine.elder.caregiver_id is None:
+            occurrence = None
+    else:
+        occurrence = ownership.get_owned_occurrence(db, occurrence_id, caregiver_id)
     if occurrence is None:
         raise VoiceError("not_found", "That reminder does not exist.")
     item = occurrence.schedule_item
@@ -139,16 +147,16 @@ def _clean_text(text) -> str:
 # ---------------------------------------------------------------------------
 # 1. The elder picks up
 # ---------------------------------------------------------------------------
-def start_call(db: Session, occurrence_id: int, now=None) -> dict:
+def start_call(db: Session, occurrence_id: int, now=None, *, caregiver_id: int | None = None) -> dict:
     """Record an ANSWERED call attempt (once) and return the spoken reminder."""
-    occurrence = _load(db, occurrence_id)
+    occurrence = _load(db, occurrence_id, caregiver_id)
     if _answered_attempt(occurrence) is None:
         attempts = sorted(occurrence.attempts, key=lambda a: a.attempt_no)
         next_no, note = reminders.next_attempt_for(occurrence, attempts)
         if next_no is None:
             raise VoiceError("no_attempt_left", note)
         try:
-            reminders.record_attempt(db, occurrence.id, next_no, "answered", now=now)
+            reminders.record_attempt(db, occurrence.id, next_no, "answered", now=now, caregiver_id=caregiver_id)
         except reminders.ReminderError as error:
             raise VoiceError(error.code, error.message) from error
         db.refresh(occurrence)
@@ -162,16 +170,16 @@ def start_call(db: Session, occurrence_id: int, now=None) -> dict:
 # ---------------------------------------------------------------------------
 # 2. The elder did not pick up
 # ---------------------------------------------------------------------------
-def record_no_answer(db: Session, occurrence_id: int, now=None) -> dict:
+def record_no_answer(db: Session, occurrence_id: int, now=None, *, caregiver_id: int | None = None) -> dict:
     """Record an unanswered attempt. After the second one the reminder becomes 'no_response' and the caregiver
     gets ONE dashboard note (pending). A missed call is never a report and never 'not taken'."""
-    occurrence = _load(db, occurrence_id)
+    occurrence = _load(db, occurrence_id, caregiver_id)
     attempts = sorted(occurrence.attempts, key=lambda a: a.attempt_no)
     next_no, note = reminders.next_attempt_for(occurrence, attempts)
     if next_no is None:
         raise VoiceError("no_attempt_left", note)
     try:
-        result = reminders.record_attempt(db, occurrence.id, next_no, "no_answer", now=now)
+        result = reminders.record_attempt(db, occurrence.id, next_no, "no_answer", now=now, caregiver_id=caregiver_id)
     except reminders.ReminderError as error:
         raise VoiceError(error.code, error.message) from error
 
@@ -198,8 +206,10 @@ def record_no_answer(db: Session, occurrence_id: int, now=None) -> dict:
 # ---------------------------------------------------------------------------
 # 3. The elder said something
 # ---------------------------------------------------------------------------
-def handle_reply(db: Session, occurrence_id: int, text, source: str = "text") -> VoiceTurn:
-    occurrence = _load(db, occurrence_id)
+def handle_reply(
+    db: Session, occurrence_id: int, text, source: str = "text", *, caregiver_id: int | None = None
+) -> VoiceTurn:
+    occurrence = _load(db, occurrence_id, caregiver_id)
     attempt = _answered_attempt(occurrence)
     if attempt is None:
         raise VoiceError("no_answered_call", "Please pick up the call first.")
@@ -307,7 +317,12 @@ def _add_notification(db: Session, notification: Notification) -> bool:
 def history_answer(db: Session, occurrence: ReminderOccurrence, text: str) -> tuple[str, bool]:
     """Say what the elder REPORTED today. Returns (sentence, keep_listening). Never saves, never marks anything taken."""
     elder = occurrence.schedule_item.medicine.elder
-    rows = [r for r in reminders.reminders_for_date(db, occurrence.due_date) if r.elder.id == elder.id]
+    # Only the reminders of this elder's own caregiver are looked at (the occurrence was already checked as owned).
+    rows = [
+        r
+        for r in reminders.reminders_for_date(db, occurrence.due_date, caregiver_id=elder.caregiver_id)
+        if r.elder.id == elder.id
+    ]
 
     # Which medicine did they ask about? Match the caregiver's name for it ("BP wali dawa" -> "bp").
     lexicon_ = get_lexicon()
@@ -352,8 +367,8 @@ def _latest_answer(occurrence: ReminderOccurrence) -> ElderReport | None:
 # ---------------------------------------------------------------------------
 # 5. What the pages show
 # ---------------------------------------------------------------------------
-def occurrence_state(db: Session, occurrence_id: int) -> dict:
-    occurrence = db.get(ReminderOccurrence, occurrence_id)
+def occurrence_state(db: Session, occurrence_id: int, *, caregiver_id: int) -> dict:
+    occurrence = ownership.get_owned_occurrence(db, occurrence_id, caregiver_id)
     if occurrence is None:
         raise VoiceError("not_found", "That reminder does not exist.")
     reports = sorted(occurrence.reports, key=lambda r: r.id, reverse=True)
@@ -377,14 +392,14 @@ def occurrence_state(db: Session, occurrence_id: int) -> dict:
     }
 
 
-def todays_calls(db: Session, day=None) -> list[dict]:
-    """The reminders the voice phone may ring for on one Indian date (default: today).
+def todays_calls(db: Session, day=None, *, caregiver_id: int) -> list[dict]:
+    """The reminders the voice phone may ring for on one Indian date (default: today), for ONE caregiver's elders.
 
     Only active + verified schedule items of elders who gave consent are listed. Each entry is plain data
     (no database objects) so a page can show it directly."""
     from app.timeutil import today_ist
 
-    rows = reminders.reminders_for_date(db, day or today_ist())
+    rows = reminders.reminders_for_date(db, day or today_ist(), caregiver_id=caregiver_id)
     calls = []
     for row in rows:
         item = row.occurrence.schedule_item

@@ -23,7 +23,10 @@
   function tick() {
     if (!running) return;
     fetch(window.location.href, { headers: { "X-Requested-With": "live" } })
-      .then(function (response) { return response.ok ? response.text() : Promise.reject(new Error("HTTP " + response.status)); })
+      .then(function (response) {
+        if (response.redirected && response.url.indexOf("/login") !== -1) { window.location.href = response.url; }  // login ended
+        return response.ok ? response.text() : Promise.reject(new Error("HTTP " + response.status));
+      })
       .then(function (html) {
         var fresh = new DOMParser().parseFromString(html, "text/html").getElementById("live");
         if (fresh && running) box.innerHTML = fresh.innerHTML;

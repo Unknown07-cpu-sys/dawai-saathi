@@ -15,14 +15,14 @@ from app import config, main
 from app.models import CallAttempt, Elder, ElderReport, Notification, ReminderOccurrence, ScheduleItem
 from app.services import demo_data, dialler, voice
 from app.timeutil import IST_OFFSET, to_ist, today_ist, utcnow
+from helpers_auth import DEFAULT_CAREGIVER_ID, ensure_caregiver, seed_owned_demo
 
 POLICY = dialler.Policy(ring_seconds=60, retry_delay_seconds=300, late_grace_seconds=1800)
 
 
 @pytest.fixture
 def seeded(db):
-    demo_data.seed_demo_data(db)
-    demo_data.ensure_today(db)
+    seed_owned_demo(db)  # the demo elder, owned by the default demo caregiver (R1)
     return db
 
 
@@ -246,7 +246,7 @@ def test_the_dialler_never_goes_beyond_two_attempts(seeded):
 def test_run_once_creates_todays_reminders_and_expires_calls(engine):
     factory = sessionmaker(bind=engine)
     with factory() as db:
-        demo_data.seed_demo_data(db)
+        seed_owned_demo(db)
     moment = datetime.combine(today_ist(), time(8, 1)) - IST_OFFSET  # 08:01 Indian time today
     result = dialler.run_once(factory, moment)
     assert len(result.expired) == 1

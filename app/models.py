@@ -33,6 +33,7 @@ WHAT THE DATABASE DOES NOT ENFORCE (the services must; see the table in README.m
     follows the newest report (Milestone 4)
   - that the inbound history feature only reads and never writes (Milestone 6)
   - that a notification is marked "delivered" only when it really was (Milestone 7)
+  - that a caregiver only sees and changes the elders that belong to them (R1: app/services/ownership.py)
 """
 
 from datetime import date, datetime
@@ -97,6 +98,27 @@ class Base(DeclarativeBase):
     """Every table class below inherits from this."""
 
 
+class Caregiver(Base):
+    """A family member who signs in. Each caregiver owns their own elders (R1).
+
+    Only a salted scrypt HASH of the password is stored, never the password itself (see
+    app/services/auth.py). `session_epoch` is a counter that is part of every login cookie:
+    signing out adds 1, which makes every older cookie of this caregiver stop working.
+    """
+
+    __tablename__ = "caregivers"
+    __table_args__ = (UniqueConstraint("email", name="uq_caregivers_email"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254))  # always stored in lower case
+    name: Mapped[str] = mapped_column(String(100))
+    password_hash: Mapped[str] = mapped_column(String(255))  # "scrypt$n$r$p$salt$hash"; never the password
+    session_epoch: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    elders: Mapped[list["Elder"]] = relationship(back_populates="caregiver")
+
+
 class Elder(Base):
     """One senior. Demo data must be fictional."""
 
@@ -112,7 +134,12 @@ class Elder(Base):
     consent_given: Mapped[bool] = mapped_column(Boolean, default=False)  # consent for the demonstration
     consent_recorded_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Who owns this elder (R1). NULL only for an elder made before accounts existed: it is claimed by
+    # the first account that registers, and nothing (no page, no call) touches an unowned elder.
+    # The column is nullable because SQLite cannot add a NOT NULL column to a table that has rows.
+    caregiver_id: Mapped[int | None] = mapped_column(ForeignKey("caregivers.id"), index=True)
 
+    caregiver: Mapped["Caregiver | None"] = relationship(back_populates="elders")
     medicines: Mapped[list["Medicine"]] = relationship(back_populates="elder")
 
 
